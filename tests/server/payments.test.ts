@@ -50,7 +50,7 @@ describe("POST /api/checkout", () => {
     expect(p.mode).toBe("payment");
     expect(p.line_items).toEqual([{ quantity: 1, price_data: { currency: "usd", unit_amount: 499, product_data: { name: "Small Business Forms Pack", description: expect.any(String), tax_code: "txcd_10000000" } } }]);
     expect(p.metadata).toEqual({ product_id: PACK });
-    expect(p.success_url).toBe(`${ORIGIN}/purchase/success?session_id={CHECKOUT_SESSION_ID}`);
+    expect(p.success_url).toBe(`${ORIGIN}/thank-you?session_id={CHECKOUT_SESSION_ID}`);
     expect(p).not.toHaveProperty("payment_method_types");
     // Managed Payments (Stripe as merchant of record) + digital-goods tax code
     expect(p.managed_payments).toEqual({ enabled: true });

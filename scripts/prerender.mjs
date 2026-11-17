@@ -145,6 +145,7 @@ for (const path of ["/privacy", "/terms", "/cookies", "/advertising", "/contact"
   );
 }
 // App shells (not indexed)
+page("/thank-you", head({ title: "Thank you for your purchase | PDFQuick Forms", description: "Your purchase is confirmed.", path: "/thank-you", noindex: true }), "<h1>Thank you for your purchase!</h1>", { index: false });
 page("/purchase/success", head({ title: "Purchase complete | PDFQuick Forms", description: "Your purchase.", path: "/purchase/success", noindex: true }), "<h1>Purchase</h1>", { index: false });
 page("/purchases", head({ title: "Your purchases | PDFQuick Forms", description: "Your premium template packs.", path: "/purchases", noindex: true }), "<h1>Your purchases</h1>", { index: false });
 page("/editor", head({ title: "Form editor | PDFQuick Forms", description: "Edit your fillable PDF form.", path: "/editor", noindex: true }), "<h1>Form editor</h1>", { index: false });

@@ -75,6 +75,7 @@ export function App() {
         <Route path="contact" element={<ContactPage />} />
         <Route path="status" element={<Status />} />
         <Route path="premium" element={<Premium />} />
+        <Route path="thank-you" element={<PurchaseSuccess />} />
         <Route path="purchase/success" element={<PurchaseSuccess />} />
         <Route path="purchases" element={<Purchases />} />
         <Route path="*" element={<NotFound />} />

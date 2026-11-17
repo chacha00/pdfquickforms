@@ -110,13 +110,21 @@ export function Premium() {
   );
 }
 
-// ------------------------------------------------------------ /purchase/success
+// ------------------------------------------------------------ /thank-you (also served at /purchase/success)
+type ThanksState =
+  | { kind: "loading" }
+  | { kind: "pending" }
+  | { kind: "no-session" }
+  | { kind: "done"; lic: StoredLicense; receiptUrl: string | null }
+  | { kind: "error"; message: string };
+
 export function PurchaseSuccess() {
   const sessionId = new URLSearchParams(useLocation().search).get("session_id") ?? "";
-  const [state, setState] = useState<{ kind: "loading" } | { kind: "pending" } | { kind: "done"; lic: StoredLicense; receiptUrl: string | null } | { kind: "error"; message: string }>({ kind: "loading" });
+  const [state, setState] = useState<ThanksState>(() => (sessionId ? { kind: "loading" } : { kind: "no-session" }));
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
+    if (!sessionId) return;
     let cancelled = false;
     (async () => {
       for (let attempt = 0; attempt < 10 && !cancelled; attempt++) {
@@ -141,30 +149,69 @@ export function PurchaseSuccess() {
     };
   }, [sessionId]);
 
+  const primaryBtn = "inline-flex h-11 items-center rounded-xl bg-primary px-5 font-semibold text-white hover:bg-primary-hover";
+  const secondaryBtn = "inline-flex h-11 items-center rounded-xl border border-line bg-surface px-5 font-semibold text-ink hover:bg-slate-50";
+
   return (
     <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6">
-      <Seo title="Purchase complete | PDFQuick Forms" description="Your purchase." path="/purchase/success" />
+      <Seo title="Thank you for your purchase | PDFQuick Forms" description="Your purchase is confirmed." path="/thank-you" />
+
       {state.kind === "loading" && (
         <p className="flex items-center gap-2 text-muted-strong" role="status">
           <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> Confirming your payment…
         </p>
       )}
+
       {state.kind === "pending" && (
-        <Alert tone="info" title="Your payment is still processing">
-          Some payment methods take a little while to confirm. Keep this page open, or come back to this link later — your license appears here as soon as the payment clears.
-        </Alert>
+        <div className="space-y-4">
+          <h1 className="text-3xl font-extrabold tracking-tight text-ink">Thank you for your order!</h1>
+          <Alert tone="info" title="Your payment is still processing">
+            Some payment methods take a little while to confirm. Keep this page open, or come back to this link later. Your license key appears here as soon as the payment clears.
+          </Alert>
+        </div>
       )}
-      {state.kind === "error" && <Alert tone="error" title="We couldn't confirm this purchase">{state.message}</Alert>}
+
+      {state.kind === "error" && (
+        <div className="space-y-4">
+          <Alert tone="error" title="We couldn't confirm this purchase">{state.message}</Alert>
+          <p className="text-sm text-muted-strong">
+            If you were charged, your purchase is safe. Recover your key by email on{" "}
+            <Link to="/purchases" className="font-semibold text-primary underline">Your purchases</Link>, or{" "}
+            <Link to="/contact" className="font-semibold text-primary underline">contact us</Link>.
+          </p>
+        </div>
+      )}
+
+      {state.kind === "no-session" && (
+        <div className="space-y-6 text-center">
+          <ThanksBadge />
+          <h1 className="text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">Thank you for supporting PDFQuick Forms!</h1>
+          <p className="text-muted-strong">Your purchases are saved in this browser. Open them any time, or recover a key with the email you used at checkout.</p>
+          <div className="flex flex-wrap justify-center gap-3">
+            <Link to="/purchases" className={primaryBtn}>Open my purchases</Link>
+            <Link to="/create-fillable-pdf" className={secondaryBtn}>Create a form</Link>
+          </div>
+        </div>
+      )}
+
       {state.kind === "done" && (
-        <div className="space-y-6">
-          <h1 className="text-3xl font-extrabold tracking-tight text-ink">Thank you!</h1>
-          <p className="text-muted-strong">Your {state.lic.productName} is ready.</p>
+        <div className="space-y-8">
+          <div className="text-center">
+            <ThanksBadge />
+            <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">Thank you for your purchase!</h1>
+            <p className="mt-2 text-muted-strong">
+              Your <strong className="text-ink">{state.lic.productName}</strong> is unlocked and ready to use. Stripe emails your receipt.
+            </p>
+          </div>
+
           <div className="rounded-2xl border border-line bg-surface p-5 shadow-card">
-            <p className="text-sm font-semibold text-ink">Your license key</p>
+            <p className="flex items-center gap-2 text-sm font-semibold text-ink">
+              <KeyRound className="h-4 w-4 text-primary" aria-hidden /> Your license key
+            </p>
             <p className="mt-2 break-all rounded-lg bg-slate-50 p-3 font-mono text-lg font-bold tracking-wider text-ink" data-testid="license-key">
               {state.lic.key}
             </p>
-            <p className="mt-2 text-xs text-muted-strong">Saved in this browser. Copy it somewhere safe to use your templates on another device.</p>
+            <p className="mt-2 text-xs text-muted-strong">It's saved in this browser. Copy it somewhere safe to use your templates on another device.</p>
             <Button
               variant="secondary"
               size="sm"
@@ -181,19 +228,53 @@ export function PurchaseSuccess() {
               {copied ? "Copied!" : "Copy key"}
             </Button>
           </div>
+
+          <div>
+            <h2 className="text-lg font-bold text-ink">What's next</h2>
+            <ol className="mt-3 space-y-3">
+              {[
+                ["Open your templates", "Find the pack under Your purchases and click Show templates."],
+                ["Make it yours", "Pick a template to open it in the editor, then change fields, labels and layout."],
+                ["Download and share", "Download a fillable PDF that people can complete in most PDF readers."],
+              ].map(([t, d], i) => (
+                <li key={t} className="flex gap-3">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary">{i + 1}</span>
+                  <span>
+                    <span className="block font-semibold text-ink">{t}</span>
+                    <span className="block text-sm text-muted-strong">{d}</span>
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </div>
+
           <div className="flex flex-wrap gap-3">
-            <Link to="/purchases" className="inline-flex h-11 items-center rounded-xl bg-primary px-5 font-semibold text-white hover:bg-primary-hover">
-              Open my templates
-            </Link>
+            <Link to="/purchases" className={primaryBtn}>Open my templates</Link>
             {state.receiptUrl && (
-              <a href={state.receiptUrl} target="_blank" rel="noopener noreferrer" className="inline-flex h-11 items-center rounded-xl border border-line px-5 font-semibold text-ink hover:bg-slate-50">
+              <a href={state.receiptUrl} target="_blank" rel="noopener noreferrer" className={secondaryBtn}>
                 View receipt
               </a>
             )}
           </div>
+
+          <p className="flex items-start gap-2 border-t border-line pt-6 text-sm text-muted-strong">
+            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
+            <span>
+              One-time purchase: you won't be charged again. Questions, or want a refund within 14 days?{" "}
+              <Link to="/contact" className="font-semibold text-primary underline">Contact us</Link>.
+            </span>
+          </p>
         </div>
       )}
     </div>
+  );
+}
+
+function ThanksBadge() {
+  return (
+    <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+      <Check className="h-8 w-8" strokeWidth={3} aria-hidden />
+    </span>
   );
 }
 

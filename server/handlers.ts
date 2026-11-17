@@ -59,7 +59,7 @@ export async function checkoutHandler(req: Request, deps: Deps): Promise<Respons
           },
         },
       ],
-      success_url: `${base}/purchase/success?session_id={CHECKOUT_SESSION_ID}`,
+      success_url: `${base}/thank-you?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${base}/premium?canceled=1`,
       metadata: { product_id: product.id },
       payment_intent_data: { metadata: { product_id: product.id } },

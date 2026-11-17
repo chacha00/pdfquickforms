@@ -56,7 +56,7 @@ test("full purchase journey: buy → (Stripe) → success → license → templa
   // and the payment is confirmed by a correctly signed webhook delivered to the Workers runtime.
   await page.route("**/api/checkout", async (route) => {
     expect(route.request().postDataJSON()).toEqual({ productId: "pack-small-business" });
-    await route.fulfill({ json: { url: `${TEST_ORIGIN}/purchase/success?session_id=${sessionId}` } });
+    await route.fulfill({ json: { url: `${TEST_ORIGIN}/thank-you?session_id=${sessionId}` } });
   });
   expect((await deliver(request, "checkout.session.completed", paidSession(sessionId))).status()).toBe(200);
 
@@ -66,7 +66,7 @@ test("full purchase journey: buy → (Stripe) → success → license → templa
   await expect(page.getByTestId("price")).toHaveText("$4.99");
   await page.getByTestId("buy-pack-small-business").click();
 
-  await expect(page).toHaveURL(/\/purchase\/success\?session_id=/);
+  await expect(page).toHaveURL(/\/thank-you\?session_id=/);
   const key = (await page.getByTestId("license-key").textContent())!.trim();
   expect(key).toMatch(/^PQF-[0-9A-Z]{5}(-[0-9A-Z]{5}){3}$/);
   await expect(page.getByRole("link", { name: "View receipt" })).toHaveAttribute("href", "https://pay.stripe.com/receipts/e2e");
