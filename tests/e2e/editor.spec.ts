@@ -225,8 +225,8 @@ test("page operations: duplicate, reorder, delete with confirmation", async ({ p
 
 test("templates open in the editor and export many real fields", async ({ page }) => {
   await page.goto("/free-pdf-templates");
-  await page.getByRole("button", { name: /Client Intake Form/ }).click();
-  await expect(page).toHaveURL(/\/editor$/);
+  await page.getByRole("link", { name: /Client Intake Form/ }).click();
+  await expect(page).toHaveURL(/\/editor\?template=client-intake/);
   await expect(page.locator("#form-name")).toHaveValue("Client Intake Form");
   const fields = await readFields(await downloadBytes(await clickDownload(page)));
   expect(fields.length).toBeGreaterThan(15);
@@ -236,15 +236,42 @@ test("templates open in the editor and export many real fields", async ({ page }
 test("every template exports without errors", async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto("/free-pdf-templates");
-  const count = await page.getByRole("button", { name: /Use this template/ }).count();
+  const count = await page.getByRole("link", { name: /Use this template/ }).count();
   expect(count).toBe(24);
   for (let i = 0; i < count; i++) {
     await page.goto("/free-pdf-templates");
-    await page.getByRole("button", { name: /Use this template/ }).nth(i).click();
+    await page.getByRole("link", { name: /Use this template/ }).nth(i).click();
     await expect(page.getByTestId("page-surface-1")).toBeVisible();
     const bytes = await downloadBytes(await clickDownload(page));
     expect((await readFields(bytes)).length).toBeGreaterThan(3);
   }
+});
+
+test("“Don't save anything on this device” blocks saving; delete all removes saved forms", async ({ page }) => {
+  // Save one form normally first.
+  await openBlank(page);
+  await page.locator("#form-name").fill("Old saved form");
+  await page.getByRole("button", { name: "Save project" }).click();
+  await expect(page.getByText("Saved on this device")).toBeVisible();
+
+  // Turn the switch on: the editor can no longer save.
+  await page.goto("/create-fillable-pdf");
+  await page.getByLabel(/Don't save anything on this device/).check();
+  await openBlank(page);
+  await expect(page.getByTestId("saving-off")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save project" })).toHaveCount(0);
+
+  // Delete every saved form on this device.
+  await page.goto("/create-fillable-pdf");
+  await expect(page.getByRole("button", { name: /^Old saved form \d+ page/ })).toBeVisible();
+  page.once("dialog", (d) => void d.accept());
+  await page.getByRole("button", { name: "Delete all saved forms on this device" }).click();
+  await expect(page.getByRole("button", { name: /^Old saved form \d+ page/ })).toHaveCount(0);
+
+  // Turning it off restores saving.
+  await page.getByLabel(/Don't save anything on this device/).uncheck();
+  await openBlank(page);
+  await expect(page.getByRole("button", { name: "Save project" })).toBeVisible();
 });
 
 test("saved projects survive a reload", async ({ page }) => {

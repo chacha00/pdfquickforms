@@ -1,7 +1,6 @@
 import { Link } from "react-router";
 import { ShieldCheck } from "lucide-react";
 import { Seo } from "../components/layout/Seo";
-import { AdSlot } from "../components/advertising/AdSlot";
 import { StartPanel } from "../features/start/StartPanel";
 import { GUIDES, LANDINGS, type Faq, type Landing as LandingT } from "../content/site";
 
@@ -54,7 +53,6 @@ export function Landing({ page }: { page: LandingT }) {
               )}
             </section>
           ))}
-          <AdSlot placement="landing-content" />
           <h2>Frequently asked questions</h2>
           <Faqs faq={page.faq} />
         </article>

@@ -1,16 +1,13 @@
 import { Fragment } from "react";
-import { useNavigate } from "react-router";
 import { FileText } from "lucide-react";
 import { Seo } from "../components/layout/Seo";
 import { AdSlot } from "../components/advertising/AdSlot";
 import { pageMeta } from "../content/site";
 import { TEMPLATES, TEMPLATE_CATEGORIES } from "../lib/forms/templates";
-import { setEditorStart } from "../features/start/session";
 import { CATALOG, formatPrice } from "../lib/purchases";
 import { Link } from "react-router";
 
 export function Templates() {
-  const navigate = useNavigate();
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
       <Seo {...pageMeta("/free-pdf-templates")} path="/free-pdf-templates" />
@@ -28,12 +25,8 @@ export function Templates() {
             <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {TEMPLATES.filter((t) => t.category === cat.id).map((t) => (
                 <li key={t.id}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditorStart({ kind: "template", id: t.id });
-                      navigate("/editor");
-                    }}
+                  <a
+                    href={`/editor?template=${encodeURIComponent(t.id)}`}
                     className="flex h-full w-full items-start gap-3 rounded-2xl border border-line bg-surface p-4 text-left shadow-card transition hover:border-primary/40 hover:shadow-lift"
                   >
                     <FileText className="mt-0.5 h-6 w-6 shrink-0 text-primary" aria-hidden />
@@ -42,7 +35,7 @@ export function Templates() {
                       <span className="mt-0.5 block text-sm text-muted-strong">{t.description}</span>
                       <span className="mt-2 block text-sm font-semibold text-primary">Use this template →</span>
                     </span>
-                  </button>
+                  </a>
                 </li>
               ))}
             </ul>

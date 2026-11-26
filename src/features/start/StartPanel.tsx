@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { FilePlus2, FileText, LayoutTemplate, Trash2, Upload } from "lucide-react";
+import { FilePlus2, FileText, LayoutTemplate, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { FileDropzone } from "../../components/upload/FileDropzone";
 import { Button, SegmentedControl, inputClass } from "../../components/ui/primitives";
 import { LIMITS } from "../../lib/limits";
 import { PAGE_SIZES, validPageDimension, type PageSizeId } from "../../lib/forms/model";
-import { deleteProject, listProjects, type ProjectSummary } from "../../lib/storage/projects";
+import { deleteAllProjects, deleteProject, listProjects, type ProjectSummary } from "../../lib/storage/projects";
+import { isNoLocalSave, onNoLocalSave, setNoLocalSave } from "../../lib/storage/privateMode";
 import { setEditorStart, setFillStart } from "./session";
 import { FillUpload } from "../fill/FillTool";
 
@@ -156,11 +157,46 @@ function BlankCard() {
 function SavedProjects() {
   const navigate = useNavigate();
   const [list, setList] = useState<ProjectSummary[] | null>(null);
+  const [noSave, setNoSave] = useState(() => isNoLocalSave());
+  useEffect(() => onNoLocalSave(setNoSave), []);
   useEffect(() => {
     listProjects().then(setList).catch(() => setList([]));
   }, []);
-  if (!list || list.length === 0) return null;
+  const privacy = (
+    <div className="rounded-2xl border border-line bg-surface p-4 text-sm" data-testid="no-local-save">
+      <label className="flex cursor-pointer items-start gap-3">
+        <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-primary" checked={noSave} onChange={(e) => setNoLocalSave(e.target.checked)} />
+        <span>
+          <span className="flex items-center gap-1.5 font-semibold text-ink">
+            <ShieldCheck className="h-4 w-4 text-primary" aria-hidden /> Don't save anything on this device
+          </span>
+          <span className="block text-muted-strong">
+            For shared or work computers. Forms and answers stay only in this tab and are gone when you close it. Downloads still go to your Downloads folder.{" "}
+            <Link to="/security" className="font-semibold text-primary underline">
+              Security &amp; HIPAA
+            </Link>
+          </span>
+        </span>
+      </label>
+      {list && list.length > 0 && (
+        <button
+          type="button"
+          className="mt-3 inline-flex items-center gap-1.5 font-semibold text-error hover:underline"
+          onClick={async () => {
+            if (!window.confirm(`Delete all ${list.length} saved form${list.length === 1 ? "" : "s"} from this browser? This can't be undone.`)) return;
+            await deleteAllProjects();
+            setList([]);
+          }}
+        >
+          <Trash2 className="h-4 w-4" aria-hidden /> Delete all saved forms on this device
+        </button>
+      )}
+    </div>
+  );
+  if (!list || list.length === 0) return privacy;
   return (
+    <div className="space-y-3">
+    {privacy}
     <section aria-labelledby="saved" className="rounded-2xl border border-line bg-surface p-5 shadow-card">
       <h2 id="saved" className="text-base font-bold text-ink">
         Your saved forms <span className="text-sm font-normal text-muted-strong">(stored in this browser only)</span>
@@ -200,5 +236,6 @@ function SavedProjects() {
         ))}
       </ul>
     </section>
+    </div>
   );
 }

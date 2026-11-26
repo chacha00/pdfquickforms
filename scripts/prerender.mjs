@@ -20,6 +20,9 @@ if (process.env.STRIP_AD_LOADER === "1") {
   writeFileSync(join(dist, "index.html"), template);
 }
 const hasAdLoader = AD_LOADER.test(template);
+// Document pages (anywhere a document can be opened) never carry the ad loader and get a
+// strict CSP in dist/_headers. Must match src/lib/pageKind.ts, which reads the same list.
+const DOCUMENT_PAGES = [...data.documentPages, ...data.landings.map((l) => l.path)];
 const origin = data.site.origin;
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const ld = (o) => `<script type="application/ld+json">${JSON.stringify(o).replace(/</g, "\\u003c")}</script>`;
@@ -69,8 +72,9 @@ const app = {
 
 const routes = [];
 function page(path, h, body, { index = true } = {}) {
-  const html = template.replace(/<!--seo:start-->[\s\S]*?<!--seo:end-->/, h).replace("<!--prerender-->", `${nav}<main>${body}</main>`);
+  let html = template.replace(/<!--seo:start-->[\s\S]*?<!--seo:end-->/, h).replace("<!--prerender-->", `${nav}<main>${body}</main>`);
   if (html === template) throw new Error("Template markers missing in dist/index.html");
+  if (DOCUMENT_PAGES.includes(path)) html = html.replace(AD_LOADER, "");
   const file = path === "/" ? join(dist, "index.html") : join(dist, `${path.slice(1)}.html`);
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, html);
@@ -129,7 +133,7 @@ for (const l of data.landings) {
   }
 }
 // Static pages
-for (const path of ["/privacy", "/terms", "/cookies", "/advertising", "/contact", "/status"]) {
+for (const path of ["/security", "/privacy", "/terms", "/cookies", "/advertising", "/contact", "/status"]) {
   const m = data.pages[path];
   page(path, head({ ...m, path }), `<h1>${esc(m.h1)}</h1><p>${esc(m.description)}</p>`);
 }
@@ -176,5 +180,18 @@ if (hasAdLoader || process.env.VITE_ADSENSE_CLIENT) {
     .replace("; connect-src 'self'", "; connect-src 'self' https://*.google.com https://*.googlesyndication.com https://*.doubleclick.net https://*.adtrafficquality.google");
   writeFileSync(p, h);
   console.log("Ads enabled: extended CSP in dist/_headers");
+}
+
+// Strict CSP for document pages. Cloudflare Pages joins a header that two rules set with a
+// comma, and browsers enforce every policy in a comma-separated CSP, so this strict policy
+// applies on top of the global one: only our own scripts and connections, whatever the
+// global policy allows for ads.
+{
+  const strict = readFileSync(join(root, "public", "_headers"), "utf8").match(/^\s*Content-Security-Policy:\s*(.+)$/m)?.[1].trim();
+  if (!strict || !strict.includes("script-src 'self' 'wasm-unsafe-eval';") || !strict.includes("connect-src 'self';")) throw new Error("public/_headers must hold the strict CSP");
+  const p = join(dist, "_headers");
+  const blocks = DOCUMENT_PAGES.map((path) => `${path}\n  Content-Security-Policy: ${strict}\n`).join("\n");
+  writeFileSync(p, `${readFileSync(p, "utf8").trimEnd()}\n\n# Document pages: no third-party code (added by scripts/prerender.mjs)\n${blocks}`);
+  console.log(`Strict CSP added for ${DOCUMENT_PAGES.length} document pages`);
 }
 console.log(`Prerendered ${routes.length} indexable routes + editor/fill shells + 404.html; sitemap.xml written.`);

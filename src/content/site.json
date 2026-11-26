@@ -4,6 +4,12 @@
     "origin": "https://pdfquickforms.com",
     "tagline": "Make Any PDF Fillable. Free. Fast. Easy."
   },
+  "documentPages": [
+    "/",
+    "/editor",
+    "/fill",
+    "/purchases"
+  ],
   "pages": {
     "/": {
       "title": "Create Fillable PDF Forms Online — Free | PDFQuick Forms",
@@ -54,6 +60,11 @@
       "title": "Premium Form Template Packs — One-Time Purchase | PDFQuick Forms",
       "description": "Optional premium packs of ready-made, fully editable fillable PDF forms. Pay once — no subscription, no account. Everything else in PDFQuick Forms stays free.",
       "h1": "Premium template packs"
+    },
+    "/security": {
+      "title": "Security & HIPAA | PDFQuick Forms",
+      "description": "How PDFQuick Forms keeps documents on your device, why no Business Associate Agreement is needed, and what your organization stays responsible for.",
+      "h1": "Security & HIPAA"
     }
   },
   "landings": [

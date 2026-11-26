@@ -39,10 +39,15 @@ test.describe("SEO", () => {
 
 test.describe("advertising rules", () => {
   test("labeled placeholders appear only on allowed pages; never in editor or filler", async ({ page }) => {
-    for (const path of ["/", "/free-pdf-templates", "/guides", `/guides/${data.guides[0]!.slug}`, "/make-pdf-fillable"]) {
+    for (const path of ["/free-pdf-templates", "/guides", `/guides/${data.guides[0]!.slug}`]) {
       await page.goto(path);
       await expect(page.getByTestId("ad-placeholder").first(), path).toBeVisible();
       await expect(page.getByTestId("ad-placeholder").first()).toContainText("Advertisement");
+    }
+    for (const path of ["/", "/make-pdf-fillable", "/purchases"]) {
+      await page.goto(path);
+      await expect(page.getByRole("heading").first()).toBeVisible();
+      await expect(page.getByTestId("ad-placeholder"), path).toHaveCount(0);
     }
     await openBlank(page);
     await place(page, "Text field", 1, 100, 100);
@@ -62,6 +67,58 @@ test.describe("advertising rules", () => {
     await place(page, "Checkbox", 1, 100, 100);
     await downloadBytes(await clickDownload(page));
     expect(third).toEqual([]);
+  });
+});
+
+test.describe("document pages run no third-party code", () => {
+  const documentPages = [...data.documentPages, ...data.landings.map((l) => l.path)];
+
+  for (const path of documentPages) {
+    test(`${path}: strict CSP, only same-origin requests and scripts`, async ({ page }) => {
+      const outside: string[] = [];
+      page.on("request", (r) => !r.url().startsWith("http://localhost") && !/^(blob|data):/.test(r.url()) && outside.push(r.url()));
+      const res = await page.goto(path);
+      const csp = res!.headers()["content-security-policy"] ?? "";
+      // At least one of the (comma-joined) policies must be the strict one.
+      expect(csp.split(",").some((p) => /script-src 'self' 'wasm-unsafe-eval';/.test(p) && /connect-src 'self';/.test(p) && /frame-src 'self';/.test(p)), csp).toBe(true);
+      await page.waitForLoadState("networkidle");
+      const foreignScripts = await page.$$eval("script[src]", (els) => els.map((e) => (e as HTMLScriptElement).src).filter((s) => !s.startsWith(location.origin)));
+      expect(foreignScripts).toEqual([]);
+      expect(await page.evaluate(() => "adsbygoogle" in window)).toBe(false);
+      expect(outside).toEqual([]);
+    });
+  }
+
+  test("content pages may run ads, so moving to a document page is a full page load", async ({ page }) => {
+    await page.goto("/guides");
+    await page.evaluate(() => ((window as unknown as { __mark: number }).__mark = 1));
+    await Promise.all([page.waitForEvent("load"), page.getByRole("contentinfo").getByRole("link", { name: "Make a PDF fillable" }).click()]);
+    await expect(page).toHaveURL(/\/make-pdf-fillable$/);
+    await expect(page.getByTestId("file-input")).toBeAttached();
+    expect(await page.evaluate(() => (window as unknown as { __mark?: number }).__mark)).toBeUndefined();
+
+    // ...and the same the other way.
+    await page.evaluate(() => ((window as unknown as { __mark: number }).__mark = 2));
+    await Promise.all([page.waitForEvent("load"), page.getByRole("contentinfo").getByRole("link", { name: "Guides" }).click()]);
+    await expect(page).toHaveURL(/\/guides$/);
+    expect(await page.evaluate(() => (window as unknown as { __mark?: number }).__mark)).toBeUndefined();
+  });
+
+  test("moving between document pages stays in the app (no reload needed)", async ({ page }) => {
+    await page.goto("/make-pdf-fillable");
+    await page.evaluate(() => ((window as unknown as { __mark: number }).__mark = 3));
+    await page.getByRole("contentinfo").getByRole("link", { name: "PDF form builder" }).click();
+    await expect(page).toHaveURL(/\/pdf-form-builder$/);
+    expect(await page.evaluate(() => (window as unknown as { __mark?: number }).__mark)).toBe(3);
+  });
+
+  test("the Security & HIPAA page is linked from the footer and the start panel", async ({ page }) => {
+    await page.goto("/make-pdf-fillable");
+    await expect(page.getByTestId("no-local-save").getByRole("link", { name: "Security & HIPAA" })).toBeVisible();
+    await page.getByRole("contentinfo").getByRole("link", { name: "Security & HIPAA" }).click();
+    await expect(page).toHaveURL(/\/security$/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Security & HIPAA");
+    await expect(page.getByText("No Business Associate Agreement is needed.")).toBeVisible();
   });
 });
 

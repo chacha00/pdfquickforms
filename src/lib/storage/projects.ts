@@ -3,6 +3,7 @@
  * and images) are stored only in this browser on this device — never uploaded.
  */
 import type { Project, ProjectImage } from "../forms/model";
+import { isNoLocalSave } from "./privateMode";
 
 export interface SavedProject {
   id: string;
@@ -54,6 +55,7 @@ async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBReq
 }
 
 export async function saveProject(p: SavedProject): Promise<void> {
+  if (isNoLocalSave()) throw new Error("Saving is turned off on this device. Turn off “Don't save anything on this device” on the start page to save.");
   await tx("readwrite", (s) => s.put({ ...p, updatedAt: Date.now() }));
 }
 
@@ -63,6 +65,11 @@ export async function loadProject(id: string): Promise<SavedProject | undefined>
 
 export async function deleteProject(id: string): Promise<void> {
   await tx("readwrite", (s) => s.delete(id));
+}
+
+/** Remove every saved form from this browser. */
+export async function deleteAllProjects(): Promise<void> {
+  await tx("readwrite", (s) => s.clear());
 }
 
 export async function listProjects(): Promise<ProjectSummary[]> {

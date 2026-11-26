@@ -90,6 +90,7 @@ export function Layout() {
             title="About"
             links={[
               ["/guides", "Guides"],
+              ["/security", "Security & HIPAA"],
               ["/privacy", "Privacy policy"],
               ["/cookies", "Cookie policy"],
               ["/advertising", "Advertising disclosure"],

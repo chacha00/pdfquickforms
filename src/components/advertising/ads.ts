@@ -11,8 +11,10 @@
  * and a fallback, not a substitute for a certified CMP where one is required.
  */
 
-/** Where ads may appear. The editor, filler and any processing UI are deliberately absent. */
-export type AdPlacement = "home-below-hero" | "home-between-sections" | "templates-gallery" | "guide-article" | "guides-index" | "landing-content";
+import { isDocumentPage } from "../../lib/pageKind";
+
+/** Where ads may appear: content pages only. No page where documents are opened (see lib/pageKind.ts). */
+export type AdPlacement = "templates-gallery" | "guide-article" | "guides-index";
 
 export const AD_CLIENT: string | undefined = import.meta.env.VITE_ADSENSE_CLIENT || undefined;
 
@@ -56,6 +58,7 @@ let scriptPromise: Promise<void> | null = null;
 /** Load the AdSense script once, only after consent. */
 export function loadAdScript(): Promise<void> {
   if (!AD_CLIENT) return Promise.reject(new Error("Ads not configured"));
+  if (isDocumentPage(location.pathname)) return Promise.reject(new Error("No ads on document pages"));
   scriptPromise ??= new Promise((resolve, reject) => {
     // The loader is already in every page's <head>; reuse it instead of loading it twice.
     if (document.querySelector('script[src*="pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"]')) return resolve();

@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && tsc -p tsconfig.server.json && vite build && node scripts/prerender.mjs",
+    "build": "tsc -b && tsc -p tsconfig.server.json && vite build && node scripts/prerender.mjs && node scripts/check-document-pages.mjs",
     "preview": "vite preview --port 4173 --strictPort",
     "typecheck": "tsc -b && tsc -p tsconfig.server.json",
     "test": "vitest run",

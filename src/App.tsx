@@ -1,5 +1,5 @@
-import { Suspense, lazy, useState } from "react";
-import { Link, Route, Routes } from "react-router";
+import { Suspense, lazy, useLayoutEffect, useState } from "react";
+import { Link, Route, Routes, useLocation } from "react-router";
 import { Loader2 } from "lucide-react";
 import { Layout } from "./components/layout/Layout";
 import { Seo } from "./components/layout/Seo";
@@ -7,12 +7,23 @@ import { Home } from "./routes/Home";
 import { Landing } from "./routes/Landing";
 import { Templates } from "./routes/Templates";
 import { GuideArticle, GuidesIndex } from "./routes/Guides";
-import { Advertising, ContactPage, Cookies, Privacy, Terms } from "./routes/Legal";
+import { Advertising, ContactPage, Cookies, Privacy, Security, Terms } from "./routes/Legal";
 import { Status } from "./routes/Status";
 import { Premium, PurchaseSuccess, Purchases } from "./routes/Premium";
 import { GUIDES, LANDINGS } from "./content/site";
 import { StartPanel } from "./features/start/StartPanel";
-import { takeEditorStart } from "./features/start/session";
+import { takeEditorStart, type StartRequest } from "./features/start/session";
+import { isDocumentPage } from "./lib/pageKind";
+import { TEMPLATES } from "./lib/forms/templates";
+
+/** The kind of page this document was loaded as. Fixed for the life of the tab. */
+const BOOT_IS_DOCUMENT_PAGE = typeof location !== "undefined" && isDocumentPage(location.pathname);
+
+/** A template can be opened by URL, so the content-page gallery can hand off with a full page load. */
+function templateFromUrl(): StartRequest | undefined {
+  const id = new URLSearchParams(location.search).get("template");
+  return id && TEMPLATES.some((t) => t.id === id) ? { kind: "template", id } : undefined;
+}
 
 // The editor and filler (and the PDF engines they use) load only when opened.
 const Editor = lazy(() => import("./features/editor/Editor").then((m) => ({ default: m.Editor })));
@@ -25,7 +36,7 @@ const Loading = () => (
 );
 
 function EditorRoute() {
-  const [start] = useState(() => takeEditorStart());
+  const [start] = useState(() => takeEditorStart() ?? templateFromUrl());
   if (!start) {
     // Opened directly (e.g. after a reload): files only live in memory, so ask again.
     return (
@@ -46,6 +57,14 @@ function EditorRoute() {
 }
 
 export function App() {
+  const loc = useLocation();
+  const crossesKind = isDocumentPage(loc.pathname) !== BOOT_IS_DOCUMENT_PAGE;
+  useLayoutEffect(() => {
+    // Moving between a content page (may run the ad script) and a document page
+    // (must not) is always a full page load, so no third-party code carries over.
+    if (crossesKind) window.location.assign(loc.pathname + loc.search + loc.hash);
+  }, [crossesKind, loc]);
+  if (crossesKind) return <Loading />;
   return (
     <Routes>
       <Route path="editor" element={<EditorRoute />} />
@@ -69,6 +88,7 @@ export function App() {
           <Route key={g.slug} path={`guides/${g.slug}`} element={<GuideArticle guide={g} />} />
         ))}
         <Route path="privacy" element={<Privacy />} />
+        <Route path="security" element={<Security />} />
         <Route path="terms" element={<Terms />} />
         <Route path="cookies" element={<Cookies />} />
         <Route path="advertising" element={<Advertising />} />

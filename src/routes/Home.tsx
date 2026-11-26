@@ -1,7 +1,6 @@
 import { Link } from "react-router";
 import { ArrowRight, Ban, CheckSquare, EyeOff, FileCheck2, Layers, Smartphone } from "lucide-react";
 import { Seo } from "../components/layout/Seo";
-import { AdSlot } from "../components/advertising/AdSlot";
 import { StartPanel } from "../features/start/StartPanel";
 import { GUIDES, HOME_FAQ, LANDINGS, pageMeta } from "../content/site";
 import { Faqs } from "./Landing";
@@ -36,7 +35,6 @@ export function Home() {
       </section>
 
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <AdSlot placement="home-below-hero" />
       </div>
 
       <section className="mx-auto max-w-6xl px-4 py-12 sm:px-6" aria-labelledby="why">
@@ -86,7 +84,6 @@ export function Home() {
       </section>
 
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <AdSlot placement="home-between-sections" />
       </div>
 
       <section className="mx-auto max-w-3xl px-4 py-12 sm:px-6" aria-labelledby="faq">

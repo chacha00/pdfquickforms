@@ -27,6 +27,7 @@ import {
   Redo2,
   RotateCw,
   Save,
+  ShieldCheck,
   Sparkles,
   Square,
   TextCursorInput,
@@ -47,6 +48,7 @@ import { baseName } from "../../lib/pdf/naming";
 import { validateFiles } from "../../lib/validation/validateFiles";
 import { LIMITS } from "../../lib/limits";
 import { track } from "../../lib/analytics";
+import { isNoLocalSave } from "../../lib/storage/privateMode";
 import { setFillStart, type StartRequest } from "../start/session";
 import { PageFrame, TOOL_MIME } from "./PageFrame";
 import { PropertiesPanel } from "./PropertiesPanel";
@@ -196,6 +198,7 @@ export function Editor({ startWith }: { startWith: StartRequest }) {
     [api],
   );
 
+  const [noLocalSave] = useState(() => isNoLocalSave());
   async function save() {
     setBusy("save");
     setError(null);
@@ -338,7 +341,13 @@ export function Editor({ startWith }: { startWith: StartRequest }) {
             <FolderOpen className="h-4 w-4" aria-hidden /> Open PDF
             <input type="file" accept="application/pdf,.pdf" className="sr-only" onChange={(e) => void openPdf(e.target.files)} data-testid="open-pdf" />
           </label>
-          <TopButton icon={busy === "save" ? Loader2 : Save} label="Save project" onClick={() => void save()} disabled={busy !== null} />
+          {noLocalSave ? (
+            <span className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-muted-strong" data-testid="saving-off" title="“Don't save anything on this device” is on">
+              <ShieldCheck className="h-4 w-4 text-primary" aria-hidden /> Not saved on this device
+            </span>
+          ) : (
+            <TopButton icon={busy === "save" ? Loader2 : Save} label="Save project" onClick={() => void save()} disabled={busy !== null} />
+          )}
         </div>
         <span className="mx-1 hidden h-6 w-px bg-line md:block" aria-hidden />
         <TopButton icon={Undo2} label="Undo" iconOnly onClick={api.undo} disabled={!api.canUndo} shortcut="Control+Z" />
