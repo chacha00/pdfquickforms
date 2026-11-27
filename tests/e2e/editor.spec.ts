@@ -274,6 +274,39 @@ test("“Don't save anything on this device” blocks saving; delete all removes
   await expect(page.getByRole("button", { name: "Save project" })).toBeVisible();
 });
 
+test("Home leaves the editor without saving; warns only when the form wasn't downloaded", async ({ page }) => {
+  // Unsaved, not downloaded: warns, and Cancel keeps the work.
+  await openBlank(page);
+  await place(page, "Text field", 1, 100, 100);
+  let dialogs = 0;
+  page.once("dialog", (d) => {
+    dialogs++;
+    expect(d.message()).toContain("hasn't been saved or downloaded");
+    void d.dismiss();
+  });
+  await page.getByRole("button", { name: "Home", exact: true }).click();
+  expect(dialogs).toBe(1);
+  await expect(page).toHaveURL(/\/editor$/);
+  await expect(page.getByTestId("form-element")).toHaveCount(1);
+
+  // Downloaded: the "ready" window offers a way home, with no warning.
+  await clickDownload(page);
+  await expect(page.getByRole("dialog", { name: "Your fillable PDF is ready!" })).toBeVisible();
+  page.on("dialog", () => dialogs++);
+  await page.getByRole("button", { name: "Back to home" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByTestId("file-input")).toBeAttached();
+
+  // Downloaded, then closed the window: Home goes straight back too.
+  await openBlank(page);
+  await place(page, "Checkbox", 1, 100, 100);
+  await clickDownload(page);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await expect(page).toHaveURL(/\/$/);
+  expect(dialogs).toBe(1);
+});
+
 test("saved projects survive a reload", async ({ page }) => {
   await openBlank(page);
   await page.locator("#form-name").fill("My saved form");

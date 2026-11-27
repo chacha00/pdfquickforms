@@ -12,6 +12,7 @@ import {
   Eye,
   FilePlus2,
   FolderOpen,
+  House,
   Grid3x3,
   Heading,
   Image as ImageIcon,
@@ -149,6 +150,14 @@ export function Editor({ startWith }: { startWith: StartRequest }) {
     return () => window.removeEventListener("beforeunload", h);
   }, [s.dirty]);
 
+  // ---- leaving for the home page: warn only if the form was neither saved nor downloaded as it is now
+  const downloaded = useRef<{ doc: typeof doc; name: string } | null>(null);
+  function goHome() {
+    const keptCopy = downloaded.current?.doc === doc && downloaded.current.name === s.name;
+    if (s.dirty && !keptCopy && !window.confirm("Leave this form? It hasn't been saved or downloaded, so your changes will be lost.")) return;
+    navigate("/");
+  }
+
   // ---- keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -223,6 +232,7 @@ export function Editor({ startWith }: { startWith: StartRequest }) {
     try {
       const { bytes, summary } = await api.exportPdf();
       downloadBlob(pdfBlob(bytes), `${baseName(s.name || "form")}.pdf`);
+      downloaded.current = { doc, name: s.name };
       setExportDialog({ kind: "done", bytes, fields: summary.fields.length });
       track("process_success", { tool: "export", count: summary.fields.length });
       track("download", { tool: "export", format: "pdf" });
@@ -323,9 +333,10 @@ export function Editor({ startWith }: { startWith: StartRequest }) {
     <div className="flex h-dvh flex-col bg-slate-100">
       {/* ---------- top toolbar */}
       <header className="flex shrink-0 flex-wrap items-center gap-1 border-b border-line bg-surface px-2 py-1.5 sm:gap-2 sm:px-3">
-        <Link to="/" aria-label="PDFQuick Forms home" className="mr-1 hidden rounded-lg sm:block">
+        <button type="button" onClick={goHome} aria-label="PDFQuick Forms home" className="mr-1 hidden rounded-lg sm:block">
           <Logo compact />
-        </Link>
+        </button>
+        <TopButton icon={House} label="Home" onClick={goHome} id="editor-home" />
         <label className="sr-only" htmlFor="form-name">
           Form name
         </label>
@@ -553,6 +564,9 @@ export function Editor({ startWith }: { startWith: StartRequest }) {
                 Fill it in now
               </Button>
             </div>
+            <Button variant="ghost" className="w-full" onClick={() => navigate("/")}>
+              <House className="h-4 w-4" aria-hidden /> Back to home
+            </Button>
           </div>
         )}
       </Modal>
