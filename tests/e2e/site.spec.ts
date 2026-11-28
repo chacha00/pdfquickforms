@@ -1,4 +1,6 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
+import { PDFDocument } from "pdf-lib";
 import AxeBuilder from "@axe-core/playwright";
 import data from "../../src/content/site.json" with { type: "json" };
 import { clickDownload, downloadBytes, fixture, openBlank, place, readFields } from "./helpers";
@@ -204,6 +206,45 @@ test.describe("accessibility (axe, WCAG 2.2 AA)", () => {
     await expect(page.getByRole("textbox", { name: "Existing name" })).toBeVisible();
     expect(fmt((await new AxeBuilder({ page }).withTags(tags).analyze()).violations)).toEqual([]);
   });
+});
+
+test("fill tool: pick your own font and color, download keeps it, print opens the finished PDF", async ({ page, context }) => {
+  await page.goto("/fill-pdf-online");
+  await page.getByTestId("file-input").setInputFiles(fixture("existing-form.pdf"));
+  const box = page.getByRole("textbox", { name: "Existing name" });
+  await box.fill("Grace Hopper");
+  const bar = page.getByTestId("answer-style");
+  await bar.getByLabel("Font").selectOption("dancing-script");
+  await expect(bar.getByLabel("Italic")).toBeDisabled();
+  await bar.getByLabel("Size").selectOption("14");
+  await page.getByRole("button", { name: "Answer color #1d4ed8" }).click();
+  await expect(box).toHaveCSS("color", "rgb(29, 78, 216)");
+  expect(await box.evaluate((n) => getComputedStyle(n).fontFamily)).toContain("PDFQ Dancing Script");
+
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("download").click()]);
+  const doc = await PDFDocument.load(await readFile((await dl.path())!));
+  const field = doc.getForm().getTextField("Existing name");
+  expect(field.getText()).toBe("Grace Hopper");
+  const das = [field.acroField.getDefaultAppearance(), ...field.acroField.getWidgets().map((w) => w.getDefaultAppearance())].join(" ");
+  expect(das).toMatch(/DancingScript[^ ]* 14 Tf/);
+  expect(das).toMatch(/0\.1137 0\.3059 0\.8471 rg/);
+
+  // Remembered for next time.
+  await page.reload();
+  await page.getByTestId("file-input").setInputFiles(fixture("existing-form.pdf"));
+  await expect(page.getByTestId("answer-style").getByLabel("Font")).toHaveValue("dancing-script");
+
+  // The finished PDF goes to a new tab. Headless Chromium has no PDF viewer, so there it arrives as a download in that tab.
+  const popupPromise = context.waitForEvent("page");
+  await page.getByTestId("print").click();
+  const popup = await popupPromise;
+  const outcome = await Promise.race([
+    popup.waitForEvent("download").then(async (d) => (await PDFDocument.load(await readFile((await d.path())!))).getForm().getFields().length),
+    expect.poll(() => popup.url(), { timeout: 15_000 }).toMatch(/^blob:/).then(() => 0),
+  ]);
+  expect(outcome).toBe(0); // printed copy is flattened: no fields left
+  await expect(page.getByText("opened in a new tab")).toBeVisible();
+  await popup.close();
 });
 
 test.describe("mobile @mobile", () => {

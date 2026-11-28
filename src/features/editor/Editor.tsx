@@ -36,6 +36,8 @@ import {
   Undo2,
   X,
   type LucideIcon,
+  Type,
+  Eraser,
 } from "lucide-react";
 import { Logo } from "../../components/layout/Logo";
 import { Alert, Button } from "../../components/ui/primitives";
@@ -55,7 +57,7 @@ import { PageFrame, TOOL_MIME } from "./PageFrame";
 import { PropertiesPanel } from "./PropertiesPanel";
 import { runDetection } from "./detectRunner";
 import { pickImage } from "./pickImage";
-import { useEditor, type Zoom } from "./useEditor";
+import { useEditor, type Tool, type Zoom } from "./useEditor";
 
 const FIELD_TOOLS: [ElementType, LucideIcon][] = [
   ["text", TextCursorInput],
@@ -75,6 +77,11 @@ const LAYOUT_TOOLS: [ElementType, LucideIcon][] = [
   ["line", Minus],
   ["rect", Square],
 ];
+const EXISTING_TEXT_TOOLS: [Tool, LucideIcon][] = [
+  ["edit-text", Type],
+  ["whiteout", Eraser],
+];
+const toolLabel = (t: Tool) => (t === "edit-text" ? "Edit text" : t === "select" ? "Select" : TYPE_LABEL[t]);
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const PT_TO_PX = 96 / 72;
 
@@ -319,6 +326,17 @@ export function Editor({ startWith }: { startWith: StartRequest }) {
         <>
           <ToolGroup title="Form fields" tools={FIELD_TOOLS} api={api} />
           <ToolGroup title="Layout" tools={LAYOUT_TOOLS} api={api} />
+          {s.source && (
+            <div>
+              <ToolGroup title="Change existing text" tools={EXISTING_TEXT_TOOLS} api={api} />
+              <p className="mt-2 text-xs text-muted-strong">
+                <strong>Edit text:</strong> click any words in your PDF to retype them. <strong>White-out:</strong> click the page to cover words, then add a field on top.
+              </p>
+              <p className="mt-1 text-xs text-muted-strong" data-testid="whiteout-note">
+                These cover the old words on the page. The original text is still inside the file (it can be found by copying or searching), so don't use this to hide private information.
+              </p>
+            </div>
+          )}
           <p className="text-xs text-muted-strong">Click a tool, then click the page. Or drag a tool onto the page.</p>
         </>
       ) : (
@@ -632,7 +650,7 @@ function TopButton({
   );
 }
 
-function ToolGroup({ title, tools, api }: { title: string; tools: [ElementType, LucideIcon][]; api: ReturnType<typeof useEditor> }) {
+function ToolGroup({ title, tools, api }: { title: string; tools: [Tool, LucideIcon][]; api: ReturnType<typeof useEditor> }) {
   return (
     <section aria-labelledby={`tg-${title}`}>
       <h2 id={`tg-${title}`} className="mb-2 text-xs font-bold uppercase tracking-wide text-muted-strong">
@@ -643,9 +661,10 @@ function ToolGroup({ title, tools, api }: { title: string; tools: [ElementType, 
           <button
             key={type}
             type="button"
-            draggable
+            draggable={type !== "edit-text"}
             aria-pressed={api.s.tool === type}
             onDragStart={(e) => {
+              if (type === "edit-text") return e.preventDefault();
               e.dataTransfer.setData(TOOL_MIME, type);
               e.dataTransfer.effectAllowed = "copy";
             }}
@@ -653,7 +672,7 @@ function ToolGroup({ title, tools, api }: { title: string; tools: [ElementType, 
             className="flex min-h-10 items-center gap-2 rounded-lg border border-line px-2 text-left text-xs font-semibold text-ink hover:border-slate-300 hover:bg-slate-50 aria-pressed:border-primary aria-pressed:bg-primary-soft aria-pressed:text-primary-hover"
           >
             <Icon className="h-4 w-4 shrink-0" aria-hidden />
-            {TYPE_LABEL[type]}
+            {toolLabel(type)}
           </button>
         ))}
       </div>

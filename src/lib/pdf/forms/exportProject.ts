@@ -176,6 +176,7 @@ export async function exportProject(input: ExportInput, onProgress: (f: number) 
         page.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, thickness: Math.max(0.25, el.borderWidth ?? 1), color: hexColor(el.color) ?? color });
         break;
       }
+      case "whiteout":
       case "rect": {
         const bc = hexColor(el.border);
         page.drawRectangle({ ...userRect, color: hexColor(el.background), borderColor: bc, borderWidth: bc ? (el.borderWidth ?? 1) : 0 });

@@ -8,7 +8,7 @@
  */
 
 export type FieldType = "text" | "checkbox" | "radio" | "dropdown" | "listbox" | "date" | "email" | "phone" | "signature";
-export type LayoutType = "heading" | "paragraph" | "line" | "rect" | "image";
+export type LayoutType = "heading" | "paragraph" | "line" | "rect" | "image" | "whiteout";
 export type ElementType = FieldType | LayoutType;
 /** The three PDF standard fonts work everywhere, including inside fillable fields. */
 export type StandardFontFamily = "helvetica" | "times" | "courier";
@@ -19,7 +19,7 @@ export type Align = "left" | "center" | "right";
 export type DateFormat = "mm/dd/yyyy" | "dd/mm/yyyy" | "yyyy-mm-dd";
 
 export const FIELD_TYPES: FieldType[] = ["text", "checkbox", "radio", "dropdown", "listbox", "date", "email", "phone", "signature"];
-export const LAYOUT_TYPES: LayoutType[] = ["heading", "paragraph", "line", "rect", "image"];
+export const LAYOUT_TYPES: LayoutType[] = ["heading", "paragraph", "line", "rect", "image", "whiteout"];
 
 export const TYPE_LABEL: Record<ElementType, string> = {
   text: "Text field",
@@ -36,6 +36,7 @@ export const TYPE_LABEL: Record<ElementType, string> = {
   line: "Divider",
   rect: "Rectangle",
   image: "Image",
+  whiteout: "White-out",
 };
 
 export function isField(t: ElementType): t is FieldType {
@@ -224,6 +225,9 @@ export function createElement(
       return { ...base, ...place(200, 80), background: null, border: "#94a3b8", borderWidth: 1 };
     case "image":
       return { ...base, ...place(120, 60) };
+    case "whiteout":
+      // Covers what's printed underneath. Defaults to white; the color can match a tinted page.
+      return { ...base, ...place(140, 20), background: "#ffffff", border: null, borderWidth: 0 };
   }
 }
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { Download, Loader2, RotateCcw } from "lucide-react";
+import { Download, Loader2, Printer, RotateCcw } from "lucide-react";
 import { Logo } from "../../components/layout/Logo";
 import { PageBackground } from "../../components/canvas/PageBackground";
 import { FieldControl, type ControlKind } from "../../components/fields/FieldControl";
@@ -15,6 +15,9 @@ import { runJob } from "../../lib/pdf/workerClient";
 import type { ExistingField, FieldValue, PdfInspection } from "../../lib/pdf/forms/inspect";
 import { track } from "../../lib/analytics";
 import { setEditorStart, takeFillStart } from "../start/session";
+import { fieldFont, isEmbeddedFont } from "../../lib/forms/fonts";
+import { AnswerStyleBar, loadAnswerStyle, saveAnswerStyle } from "./AnswerStyleBar";
+import type { AnswerStyle } from "../../lib/pdf/forms/inspect";
 
 export function FillTool() {
   const [file, setFile] = useState<{ bytes: Uint8Array; name: string } | null>(() => takeFillStart() ?? null);
@@ -55,7 +58,12 @@ function Filler({ file, onReset }: { file: { bytes: Uint8Array; name: string }; 
   const [error, setError] = useState<string | null>(null);
   const [values, setValues] = useState<Record<string, FieldValue>>({});
   const [flatten, setFlatten] = useState<"editable" | "flat">("editable");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<null | "download" | "print">(null);
+  const [style, setStyleState] = useState<AnswerStyle>(loadAnswerStyle);
+  const setStyle = (st: AnswerStyle) => {
+    setStyleState(st);
+    saveAnswerStyle(st);
+  };
   const [done, setDone] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const [vw, setVw] = useState(800);
@@ -77,23 +85,57 @@ function Filler({ file, onReset }: { file: { bytes: Uint8Array; name: string }; 
   const fillable = useMemo(() => (info?.fields ?? []).filter((f) => kindOf(f) && f.type !== "signature"), [info]);
   const missing = fillable.filter((f) => f.required && !f.readOnly && isEmpty(values[f.name] ?? f.value));
 
+  async function build(flat: boolean) {
+    const { outputs } = await runJob({ op: "fill", bytes: file.bytes, values, flatten: flat, style });
+    return outputs[0]!;
+  }
+
   async function download() {
-    setBusy(true);
+    setBusy("download");
     setError(null);
     setDone(null);
     track("process_start", { tool: "fill" });
     try {
-      const { outputs } = await runJob({ op: "fill", bytes: file.bytes, values, flatten: flatten === "flat" });
+      const out = await build(flatten === "flat");
       const name = `${baseName(file.name)}-${flatten === "flat" ? "flattened" : "filled"}.pdf`;
-      downloadBlob(pdfBlob(outputs[0]!), name);
-      setDone(`Downloaded ${name} (${formatBytes(outputs[0]!.length)}).`);
+      downloadBlob(pdfBlob(out), name);
+      setDone(`Downloaded ${name} (${formatBytes(out.length)}). Your font and color are saved in it.`);
       track("process_success", { tool: "fill", count: Object.keys(values).length });
       track("download", { tool: "fill", format: "pdf" });
     } catch (e) {
       setError((e as Error).message);
       track("process_error", { tool: "fill", errorCode: "fill" });
     } finally {
-      setBusy(false);
+      setBusy(null);
+    }
+  }
+
+  /** Print the finished (flattened) PDF: it opens in a new tab, where the browser's PDF viewer prints it. */
+  async function print() {
+    setError(null);
+    setDone(null);
+    const win = window.open("", "_blank"); // opened during the click so pop-up blockers allow it
+    setBusy("print");
+    try {
+      const url = URL.createObjectURL(pdfBlob(await build(true)));
+      setTimeout(() => URL.revokeObjectURL(url), 5 * 60_000);
+      if (win) {
+        win.location.href = url;
+        setDone("Your filled PDF opened in a new tab. Use its Print button (or Ctrl+P / Cmd+P) to print it.");
+      } else {
+        const name = `${baseName(file.name)}-to-print.pdf`;
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = name;
+        a.click();
+        setDone(`Pop-ups are blocked, so ${name} was downloaded instead. Open it and print.`);
+      }
+      track("download", { tool: "fill", format: "pdf" });
+    } catch (e) {
+      win?.close();
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
     }
   }
 
@@ -153,6 +195,16 @@ function Filler({ file, onReset }: { file: { bytes: Uint8Array; name: string }; 
             {pluralize(fillable.length, "field")} to fill. Read-only fields are shown but can't be changed.
           </p>
         )}
+        {fillable.length > 0 && (
+          <div className="border-t border-line pt-2">
+            <AnswerStyleBar value={style} onChange={setStyle} />
+            {isEmbeddedFont(style.font) && flatten === "editable" && (
+              <p className="mt-1 text-xs text-muted-strong">
+                Printed and flattened copies look exactly like this. If someone later edits the answers in another PDF app, it may switch to {fieldFont(style.font) === "times" ? "Times" : "Helvetica"}.
+              </p>
+            )}
+          </div>
+        )}
         {error && <Alert tone="error">{error}</Alert>}
         {done && <Alert tone="success">{done}</Alert>}
       </div>
@@ -183,6 +235,11 @@ function Filler({ file, onReset }: { file: { bytes: Uint8Array; name: string }; 
                             readOnly={f.readOnly}
                             required={f.required}
                             invalid={f.required && !f.readOnly && isEmpty(v) && Object.keys(values).length > 0 ? "Required" : null}
+                            font={style.font}
+                            bold={style.bold}
+                            italic={style.italic}
+                            color={style.color}
+                            fontSize={style.size ?? undefined}
                             background="rgb(238 243 255 / 0.9)"
                             border="#94a3b8"
                           />
@@ -215,9 +272,14 @@ function Filler({ file, onReset }: { file: { bytes: Uint8Array; name: string }; 
           </div>
           <div className="flex flex-col items-stretch gap-1 md:items-end">
             {missing.length > 0 && <p className="text-xs font-medium text-amber-800">{pluralize(missing.length, "required field")} still empty.</p>}
-            <Button size="lg" onClick={() => void download()} disabled={busy || fillable.length === 0} data-testid="download">
-              {busy ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : <Download className="h-5 w-5" aria-hidden />} Download filled PDF
-            </Button>
+            <div className="flex gap-2">
+              <Button variant="secondary" size="lg" onClick={() => void print()} disabled={busy !== null || fillable.length === 0} data-testid="print">
+                {busy === "print" ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : <Printer className="h-5 w-5" aria-hidden />} Print
+              </Button>
+              <Button size="lg" className="flex-1" onClick={() => void download()} disabled={busy !== null || fillable.length === 0} data-testid="download">
+                {busy === "download" ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : <Download className="h-5 w-5" aria-hidden />} Download filled PDF
+              </Button>
+            </div>
           </div>
         </div>
       </div>

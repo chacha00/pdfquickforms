@@ -366,7 +366,14 @@ export function PropertiesPanel({ api, el }: { api: EditorApi; el: El }) {
         )}
         {el.type !== "line" && el.type !== "image" && el.type !== "signature" && (
           <>
-            <ColorRow label="Background" value={el.background} allowNone onChange={(v) => u({ background: v })} />
+            {el.type === "whiteout" ? (
+              <>
+                <ColorRow label="Cover color" value={el.background ?? "#ffffff"} onChange={(v) => u({ background: v ?? "#ffffff" })} />
+                <p className="text-xs text-muted-strong">Match this to the page if it isn't white. The words underneath are hidden on the page but still inside the file.</p>
+              </>
+            ) : (
+              <ColorRow label="Background" value={el.background} allowNone onChange={(v) => u({ background: v })} />
+            )}
             <ColorRow label="Border" value={el.border} allowNone onChange={(v) => u({ border: v, borderWidth: v ? (el.borderWidth || 1) : 0 })} />
           </>
         )}

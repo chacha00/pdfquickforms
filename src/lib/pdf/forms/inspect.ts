@@ -16,7 +16,8 @@ import {
 } from "pdf-lib";
 import { PdfError, loadPdf } from "../engine";
 import { userRectToDisplayBox, type DisplayBox } from "../../coordinates/geometry";
-import { fontCache, pageGeometry } from "./shared";
+import { assertEncodable, fontCache, hexColor, pageGeometry } from "./shared";
+import type { FontFamily } from "../../forms/model";
 
 export type ExistingFieldType = "text" | "checkbox" | "radio" | "dropdown" | "listbox" | "signature" | "button" | "unknown";
 export type FieldValue = string | boolean | string[];
@@ -159,17 +160,75 @@ export async function applyExistingValues(doc: PDFDocument, values: Record<strin
       } else continue;
       changed.push(name);
     } catch (e) {
-      throw new PdfError("invalid-input", `The value for "${name}" couldn't be saved: ${(e as Error).message}`);
+      const msg = (e as Error).message;
+      const bad = /cannot encode "(.)"/.exec(msg)?.[1];
+      if (/cannot encode/i.test(msg)) {
+        throw new PdfError("invalid-input", `The answer in "${name}" contains a character the PDF's fonts can't show${bad ? ` ("${bad}")` : ""}. Use Latin letters, numbers and common punctuation.`);
+      }
+      throw new PdfError("invalid-input", `The value for "${name}" couldn't be saved: ${msg}`);
     }
   }
   return changed;
 }
 
-export async function fillPdf(bytes: Uint8Array, values: Record<string, FieldValue>, opts: { flatten: boolean }): Promise<Uint8Array> {
+/** How the person filling a form wants their answers to look. */
+export interface AnswerStyle {
+  font: FontFamily;
+  bold: boolean;
+  italic: boolean;
+  /** #rrggbb */
+  color: string;
+  /** Points; null keeps each field's own size (auto-fit where the form uses auto). */
+  size: number | null;
+}
+
+type DaTarget = { getDefaultAppearance(): string | undefined; setDefaultAppearance(da: string): void };
+
+/** Rewrite a /DA string's color (and optionally size); pdf-lib puts the right font name back when it redraws. */
+function restyleDa(target: DaTarget, color: string, size: number | null, required: boolean) {
+  const da = target.getDefaultAppearance();
+  if (da === undefined && !required) return;
+  const m = /(\d*\.?\d+)\s+Tf/.exec(da ?? "");
+  const pt = size ?? (m ? Number(m[1]) : 0);
+  const n = parseInt(color.slice(1), 16);
+  const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => (v / 255).toFixed(4)).join(" ");
+  target.setDefaultAppearance(`${c} rg /Helv ${pt} Tf`);
+}
+
+/**
+ * Apply the answer style to every fillable text, dropdown and list field (and the
+ * mark color of checkboxes and radio buttons). Read-only fields keep their look.
+ */
+export async function applyAnswerStyle(doc: PDFDocument, style: AnswerStyle): Promise<void> {
+  if (!hexColor(style.color)) throw new PdfError("invalid-input", "Choose a valid color.");
+  const font = await fontCache(doc)(style.font, style.bold, style.italic);
+  for (const f of doc.getForm().getFields()) {
+    if (f.isReadOnly()) continue;
+    const textual = f instanceof PDFTextField || f instanceof PDFDropdown || f instanceof PDFOptionList;
+    const marks = f instanceof PDFCheckBox || f instanceof PDFRadioGroup;
+    if (!textual && !marks) continue;
+    restyleDa(f.acroField, style.color, textual ? style.size : null, true);
+    for (const w of f.acroField.getWidgets()) restyleDa(w, style.color, textual ? style.size : null, false);
+    try {
+      if (f instanceof PDFTextField) {
+        const text = f.getText() ?? "";
+        if (text) assertEncodable(font, text, `The answer in "${f.getName()}"`);
+        f.updateAppearances(font);
+      } else if (f instanceof PDFDropdown || f instanceof PDFOptionList) f.updateAppearances(font);
+      else (f as PDFCheckBox | PDFRadioGroup).updateAppearances();
+    } catch (e) {
+      if (e instanceof PdfError) throw e;
+      throw new PdfError("invalid-input", `"${f.getName()}" couldn't be restyled: ${(e as Error).message}`);
+    }
+  }
+}
+
+export async function fillPdf(bytes: Uint8Array, values: Record<string, FieldValue>, opts: { flatten: boolean; style?: AnswerStyle | null }): Promise<Uint8Array> {
   const doc = await loadPdf(bytes);
   const form = doc.getForm();
   if (form.hasXFA()) form.deleteXFA();
   await applyExistingValues(doc, values);
+  if (opts.style) await applyAnswerStyle(doc, opts.style);
   if (opts.flatten) {
     try {
       form.flatten({ updateFieldAppearances: false });

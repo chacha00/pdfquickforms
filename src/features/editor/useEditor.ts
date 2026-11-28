@@ -31,7 +31,8 @@ export interface Doc {
   existingValues: Record<string, FieldValue>;
 }
 
-export type Tool = "select" | ElementType;
+/** "edit-text" = click a line of the uploaded PDF's text to cover it and retype it. */
+export type Tool = "select" | "edit-text" | ElementType;
 export type Zoom = "fit-width" | "fit-page" | number;
 export type Mode = "design" | "preview";
 
@@ -209,6 +210,21 @@ export function useEditor() {
       return el;
     },
     [change, reservedNames],
+  );
+
+  /** Add several elements as one undo step (e.g. a white-out plus the replacement text). */
+  const addElements = useCallback(
+    (els: El[], selectId?: string) => {
+      const st = stateRef.current;
+      const placed = els.flatMap((el) => {
+        const page = st.history.present.pages.find((p) => p.id === el.pageId);
+        return page ? [{ ...el, ...clampBox(el, page) }] : [];
+      });
+      if (!placed.length) return;
+      change((d) => ({ ...d, elements: [...d.elements, ...placed] }));
+      setS((x) => ({ ...x, selectedId: selectId ?? placed[placed.length - 1]!.id, tool: "select" }));
+    },
+    [change],
   );
 
   const updateEl = useCallback(
@@ -456,6 +472,7 @@ export function useEditor() {
     start,
     addElement,
     updateEl,
+    addElements,
     applyTextStyle,
     renameGroup,
     selectRadio,

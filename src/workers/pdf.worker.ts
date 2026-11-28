@@ -31,7 +31,7 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
         break;
       }
       case "fill":
-        outputs = [await fillPdf(req.bytes, req.values, { flatten: req.flatten })];
+        outputs = [await fillPdf(req.bytes, req.values, { flatten: req.flatten, style: req.style ?? null })];
         break;
       default: {
         const never: never = req;

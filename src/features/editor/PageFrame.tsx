@@ -1,14 +1,28 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { PageBackground } from "../../components/canvas/PageBackground";
 import { FieldControl } from "../../components/fields/FieldControl";
-import { TYPE_LABEL, type El, type ElementType, type PageModel } from "../../lib/forms/model";
+import { TYPE_LABEL, createElement, type El, type ElementType, type PageModel } from "../../lib/forms/model";
+import { pageTextLines, type TextLine } from "./pageText";
 import type { Guides } from "../../lib/forms/snap";
 import type { ExistingField, FieldValue } from "../../lib/pdf/forms/inspect";
 import { ElementBox } from "./ElementBox";
 import type { EditorApi, Tool } from "./useEditor";
 
 export const TOOL_MIME = "application/x-pdfquick-tool";
+
+const lineCache = new WeakMap<PDFDocumentProxy, Map<number, Promise<TextLine[]>>>();
+function cachedLines(pdf: PDFDocumentProxy, index: number): Promise<TextLine[]> {
+  let m = lineCache.get(pdf);
+  if (!m) lineCache.set(pdf, (m = new Map()));
+  let p = m.get(index);
+  if (!p) m.set(index, (p = pageTextLines(pdf, index).catch(() => [])));
+  return p;
+}
+
+const lineBox = (l: TextLine) => ({ left: l.left - 1.5, top: l.baseline - l.size * 0.95, width: l.width + 3, height: l.size * 1.25 });
+const covers = (a: { left: number; top: number; width: number; height: number }, b: typeof a) =>
+  a.left <= b.left + 1 && a.top <= b.top + 1 && a.left + a.width >= b.left + b.width - 1 && a.top + a.height >= b.top + b.height - 1;
 
 export function PageFrame({
   api,
@@ -40,6 +54,41 @@ export function PageFrame({
   const design = s.mode === "design";
   const w = page.width * scale;
   const h = page.height * scale;
+  const editingText = design && tool === "edit-text" && page.kind === "pdf" && !!pdf;
+  const [lines, setLines] = useState<TextLine[] | null>(null);
+  useEffect(() => {
+    if (!editingText || page.kind !== "pdf" || !pdf) return;
+    let live = true;
+    void cachedLines(pdf, page.index).then((l) => live && setLines(l));
+    return () => {
+      live = false;
+    };
+  }, [editingText, pdf, page]);
+  const whiteouts = els.filter((e) => e.type === "whiteout");
+  const editable = editingText ? (lines ?? []).filter((l) => !whiteouts.some((wo) => covers(wo, lineBox(l)))) : [];
+
+  /** Cover a line of the PDF's own text and put an editable copy of it on top (one undo step). */
+  function replaceLine(l: TextLine) {
+    const cover = { ...createElement("whiteout", page.id, { x: 0, y: 0 }, { elements: [] }), ...lineBox(l) };
+    const size = Math.max(4, Math.round(l.size * 10) / 10);
+    const text = {
+      ...createElement("paragraph", page.id, { x: 0, y: 0 }, { elements: [] }),
+      left: l.left,
+      top: l.baseline - size * 0.8, // the export puts the first baseline at 0.8 × size
+      width: Math.min(page.width - l.left, l.width * 1.3 + size * 2),
+      height: size * 1.4,
+      value: l.text,
+      font: l.font,
+      bold: l.bold,
+      italic: l.italic,
+      fontSize: size,
+      color: "#000000",
+      background: null,
+      border: null,
+    };
+    api.addElements([cover, text], text.id);
+    onPlaced(text);
+  }
 
   function place(type: ElementType, clientX: number, clientY: number, rect: DOMRect) {
     const el = api.addElement(type, page.id, { x: (clientX - rect.left) / scale, y: (clientY - rect.top) / scale });
@@ -52,10 +101,11 @@ export function PageFrame({
         <PageBackground doc={page.kind === "pdf" ? pdf : null} index={page.kind === "pdf" ? page.index : null} width={w} height={h} />
         <div
           data-testid={`page-surface-${index + 1}`}
-          className={`absolute inset-0 ${design && tool !== "select" ? "cursor-crosshair" : ""}`}
+          className={`absolute inset-0 ${design && tool !== "select" && tool !== "edit-text" ? "cursor-crosshair" : ""}`}
           onPointerDown={(e) => {
             if (e.target !== e.currentTarget || !design) return;
             if (tool === "select") return api.set({ selectedId: null });
+            if (tool === "edit-text") return;
             e.preventDefault(); // keep focus on the field we're about to create
             place(tool, e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
           }}
@@ -108,6 +158,21 @@ export function PageFrame({
                 );
               }),
           )}
+          {editable.map((l, i) => {
+            const b = lineBox(l);
+            return (
+              <button
+                key={`${i}-${l.left}-${l.baseline}`}
+                type="button"
+                data-testid="existing-text"
+                aria-label={`Change the text “${l.text}”`}
+                title="Click to change or erase this text"
+                onClick={() => replaceLine(l)}
+                className="absolute rounded-sm bg-amber-300/15 outline outline-1 outline-amber-500/70 hover:bg-amber-300/40 focus-visible:bg-amber-300/40"
+                style={{ left: b.left * scale, top: b.top * scale, width: b.width * scale, height: b.height * scale, zIndex: 4 }}
+              />
+            );
+          })}
           {els.map((el) => (
             <ElementBox
               key={el.id}
@@ -136,7 +201,11 @@ export function PageFrame({
       </div>
       {design && tool !== "select" && (
         <p className="sr-only" aria-live="polite">
-          Click on page {index + 1} to place the {TYPE_LABEL[tool].toLowerCase()}.
+          {tool === "edit-text"
+            ? page.kind === "pdf"
+              ? `Page ${index + 1}: ${editable.length} lines of text you can change.`
+              : ""
+            : `Click on page ${index + 1} to place the ${TYPE_LABEL[tool].toLowerCase()}.`}
         </p>
       )}
     </section>

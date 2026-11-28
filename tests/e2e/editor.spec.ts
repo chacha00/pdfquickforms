@@ -264,6 +264,41 @@ test("fonts and colors: choose a bundled font and a swatch color; export embeds 
   expect(names.join(" ")).toMatch(/Lora-BoldItalic/); // headings are bold by default
 });
 
+test("edit text in an uploaded PDF: covers the old words and retypes them; white-out erases", async ({ page }) => {
+  await openPdf(page, "paper-form.pdf");
+  await page.getByRole("button", { name: "Edit text", exact: true }).click();
+  const target = page.getByRole("button", { name: "Change the text “Membership application”" });
+  await expect(target).toBeVisible();
+  await expect(page.getByTestId("whiteout-note")).toContainText("still inside the file");
+  await target.click();
+  // A paragraph with the same words is selected for editing, sitting on a white-out.
+  const text = page.getByLabel("Paragraph text");
+  await expect(text).toHaveValue("Membership application");
+  await expect(page.getByLabel("Font", { exact: true })).toHaveValue("helvetica");
+  await expect(page.getByLabel("Size")).toHaveValue("11");
+  await text.fill("Volunteer application");
+  // The replaced line no longer offers itself for editing.
+  await page.getByRole("button", { name: "Edit text", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Change the text “Membership application”" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Change the text “Phone:”/ })).toBeVisible();
+  await page.getByRole("button", { name: "Edit text", exact: true }).click(); // back to select
+
+  // White-out tool: erase "Phone:" and put a field there instead.
+  await page.getByRole("button", { name: "White-out", exact: true }).click();
+  await clickAt(page, 1, 100, 792 - 610 - 4);
+  await expect(page.getByText("Cover color", { exact: true })).toBeVisible();
+  await place(page, "Text field", 1, 72, 792 - 610 - 4);
+
+  const bytes = await downloadBytes(await clickDownload(page));
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const pdf = await pdfjs.getDocument({ data: bytes.slice(), standardFontDataUrl: "node_modules/pdfjs-dist/standard_fonts/" }).promise;
+  const content = await (await pdf.getPage(1)).getTextContent();
+  const pageText = content.items.map((it) => ("str" in it ? it.str : "")).join(" ");
+  await pdf.loadingTask.destroy();
+  expect(pageText).toContain("Volunteer application");
+  expect((await readFields(bytes)).map((f) => f.name)).toContain("Text 1");
+});
+
 test("every template exports without errors", async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto("/free-pdf-templates");
