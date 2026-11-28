@@ -11,9 +11,10 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
 const data = JSON.parse(readFileSync(join(root, "src", "content", "site.json"), "utf8"));
-// The Google AdSense loader sits in index.html's <head>, so every generated page carries it.
+// The ad loader (public/ads-loader.js: loads Google AdSense unless the visitor has Pro) sits in
+// index.html's <head>, so every generated page carries it.
 // Test builds set STRIP_AD_LOADER=1 so no real ad network is contacted during e2e runs.
-const AD_LOADER = /[ \t]*<script async src="https:\/\/pagead2\.googlesyndication\.com\/pagead\/js\/adsbygoogle\.js[^"]*"\s+crossorigin="anonymous"><\/script>\n?/;
+const AD_LOADER = /[ \t]*<script src="\/ads-loader\.js" data-client="[^"]*"><\/script>\n?/;
 let template = readFileSync(join(dist, "index.html"), "utf8");
 if (process.env.STRIP_AD_LOADER === "1") {
   template = template.replace(AD_LOADER, "");

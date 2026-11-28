@@ -8,7 +8,7 @@ import type { El, PageModel } from "./forms/model";
 
 export interface PublicProduct {
   id: string;
-  kind: "template_pack" | "credits";
+  kind: "template_pack" | "credits" | "pro";
   name: string;
   description: string;
   amount: number;
@@ -28,7 +28,31 @@ export interface StoredLicense {
   productId: string;
   productName: string;
   packId: string | null;
+  /** Lifetime Pro license (every pack + Pro features). */
+  pro?: boolean;
+  /** Pack ids this license opens (Pro: all of them). */
+  packs?: string[];
   addedAt: number;
+}
+
+export const PRO_PRODUCT_ID = "pro-lifetime";
+export const PRO = CATALOG.find((p) => p.kind === "pro");
+export const PACK_PRODUCTS = CATALOG.filter((p) => p.kind === "template_pack");
+
+/** Pack ids a stored license opens (older saved licenses only have packId). */
+export function licensePacks(l: StoredLicense): string[] {
+  if (l.packs?.length) return l.packs;
+  if (l.pro || l.productId === PRO_PRODUCT_ID) return PACK_PRODUCTS.map((p) => p.packId!).filter(Boolean);
+  return l.packId ? [l.packId] : [];
+}
+
+/**
+ * Does this browser hold a Pro license? Pro features run on the visitor's own device
+ * (documents never leave it), so this is a local check of the saved license; the server
+ * checked the key when it was added. Also read by public/ads-loader.js.
+ */
+export function hasPro(): boolean {
+  return storedLicenses().some((l) => l.pro === true || l.productId === PRO_PRODUCT_ID);
 }
 
 const KEY = "pdfquick-forms:licenses";
@@ -98,14 +122,14 @@ export async function startCheckout(productId: string): Promise<string> {
 
 export type ClaimResult =
   | { status: "pending" }
-  | { status: "paid"; licenseKey: string; productId: string; productName: string; packId: string | null; receiptUrl: string | null };
+  | { status: "paid"; licenseKey: string; productId: string; productName: string; packId: string | null; pro?: boolean; packs?: string[]; receiptUrl: string | null };
 
 export async function claim(sessionId: string): Promise<ClaimResult> {
   return (await api<ClaimResult>("/api/purchase/claim", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sessionId }) })).body;
 }
 
 export async function describeLicense(key: string) {
-  return (await api<{ productId: string; productName: string; packId: string | null; credits: number; receiptUrl: string | null }>("/api/license", { headers: { authorization: `Bearer ${key}` } })).body;
+  return (await api<{ productId: string; productName: string; packId: string | null; pro?: boolean; packs?: string[]; credits: number; receiptUrl: string | null }>("/api/license", { headers: { authorization: `Bearer ${key}` } })).body;
 }
 
 export interface PackTemplate {

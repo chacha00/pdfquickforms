@@ -440,6 +440,22 @@ export function useEditor() {
     return id;
   }, []);
 
+  // ---- brand (Pro): add logo/name elements and recolor headings as ONE undo step
+  const applyBrand = useCallback(
+    (els: El[], headingColor: string | null) => {
+      const st = stateRef.current;
+      const placed = els.flatMap((el) => {
+        const page = st.history.present.pages.find((p) => p.id === el.pageId);
+        return page ? [{ ...el, ...clampBox(el, page) }] : [];
+      });
+      change((d) => ({
+        ...d,
+        elements: [...d.elements.map((e) => (headingColor && e.type === "heading" ? { ...e, color: headingColor } : e)), ...placed],
+      }));
+    },
+    [change],
+  );
+
   // ---- history
   const doUndo = useCallback(() => setS((st) => ({ ...st, history: undo(st.history), dirty: true })), []);
   const doRedo = useCallback(() => setS((st) => ({ ...st, history: redo(st.history), dirty: true })), []);
@@ -491,6 +507,7 @@ export function useEditor() {
     discardSuggestion,
     setExistingValue,
     addImage,
+    applyBrand,
     undo: doUndo,
     redo: doRedo,
     canUndo: canUndo(s.history),

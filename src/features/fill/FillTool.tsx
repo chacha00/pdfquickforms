@@ -17,6 +17,7 @@ import { track } from "../../lib/analytics";
 import { setEditorStart, takeFillStart } from "../start/session";
 import { fieldFont, isEmbeddedFont } from "../../lib/forms/fonts";
 import { AnswerStyleBar, loadAnswerStyle, saveAnswerStyle } from "./AnswerStyleBar";
+import { BatchFill } from "./BatchFill";
 import type { AnswerStyle } from "../../lib/pdf/forms/inspect";
 import { canRedo, canUndo, commit, initHistory, redo, undo, type History } from "../../lib/forms/history";
 
@@ -233,6 +234,11 @@ function Filler({ file, onReset }: { file: { bytes: Uint8Array; name: string }; 
                 Printed and flattened copies look exactly like this. If someone later edits the answers in another PDF app, it may switch to {fieldFont(style.font) === "times" ? "Times" : "Helvetica"}.
               </p>
             )}
+          </div>
+        )}
+        {fillable.length > 0 && (
+          <div className="border-t border-line pt-2">
+            <BatchFill file={file} fields={info.fields} style={style} flatten={flatten === "flat"} />
           </div>
         )}
         {error && <Alert tone="error">{error}</Alert>}

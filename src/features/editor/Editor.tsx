@@ -59,6 +59,7 @@ import { PropertiesPanel } from "./PropertiesPanel";
 import { runDetection } from "./detectRunner";
 import { pickImage } from "./pickImage";
 import { useEditor, type Tool, type Zoom } from "./useEditor";
+import { BrandPanel } from "./BrandPanel";
 
 const FIELD_TOOLS: [ElementType, LucideIcon][] = [
   ["text", TextCursorInput],
@@ -341,6 +342,7 @@ export function Editor({ startWith }: { startWith: StartRequest }) {
             </div>
           )}
           <p className="text-xs text-muted-strong">Click a tool, then click the page. Or drag a tool onto the page.</p>
+          <BrandPanel api={api} />
         </>
       ) : (
         <PagesList api={api} onDelete={(i) => (doc.elements.some((e) => e.pageId === doc.pages[i]!.id) || api.pageHasExistingFields(doc.pages[i]!) ? setConfirmDelete(i) : api.deletePage(i))} />

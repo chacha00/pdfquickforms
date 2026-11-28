@@ -35,7 +35,8 @@ test("API runs in the Workers runtime with D1", async ({ request }) => {
   expect(r.status()).toBe(200);
   const body = await r.json();
   expect(body.paymentsEnabled).toBe(true);
-  expect(body.products[0]).toMatchObject({ id: "pack-small-business", amount: 499, currency: "usd" });
+  expect(body.products.find((p: { id: string }) => p.id === "pack-small-business")).toMatchObject({ amount: 499, currency: "usd" });
+  expect(body.products.find((p: { id: string }) => p.id === "pro-lifetime")).toMatchObject({ kind: "pro", amount: 2900, currency: "usd" });
 });
 
 test("webhook signatures are verified with SubtleCrypto in workerd", async ({ request }) => {
@@ -63,7 +64,7 @@ test("full purchase journey: buy → (Stripe) → success → license → templa
   await page.goto("/free-pdf-templates");
   await page.getByRole("link", { name: "See premium packs" }).click();
   await expect(page).toHaveURL(/\/premium$/);
-  await expect(page.getByTestId("price")).toHaveText("$4.99");
+  await expect(page.getByRole("region", { name: "Small Business Forms Pack" }).getByTestId("price")).toHaveText("$4.99");
   await page.getByTestId("buy-pack-small-business").click();
 
   await expect(page).toHaveURL(/\/thank-you\?session_id=/);

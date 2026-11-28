@@ -3,12 +3,13 @@ import { Link } from "react-router";
 import { AD_CLIENT, getConsent, onConsent, setConsent, type Consent } from "./ads";
 import { Button } from "../ui/primitives";
 import { isDocumentPage } from "../../lib/pageKind";
+import { hasPro } from "../../lib/purchases";
 
 /** Shown only when ads are configured and the visitor hasn't chosen yet. Equal-weight choices. */
 export function ConsentBanner() {
   const [consent, setC] = useState<Consent>(() => getConsent());
   useEffect(() => onConsent(setC), []);
-  if (!AD_CLIENT || consent !== null || isDocumentPage(location.pathname)) return null;
+  if (!AD_CLIENT || consent !== null || isDocumentPage(location.pathname) || hasPro()) return null;
   return (
     <div role="region" aria-label="Advertising consent" className="fixed inset-x-0 bottom-0 z-50 border-t border-line bg-surface p-4 shadow-lift">
       <div className="mx-auto flex max-w-4xl flex-col gap-3 sm:flex-row sm:items-center">

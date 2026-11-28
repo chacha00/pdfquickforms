@@ -36,6 +36,12 @@ Browser                      Pages Function (/api)                 Stripe
 - **Premium content** lives in `server/premium/packs.ts` and is only sent by `/api/packs/:id` to valid licenses. A test scans every built JS file to confirm template content is not in the public bundle.
 - **Credits** (`server/credits.ts`): an append-only ledger, where the balance is the sum. Spending is a single conditional INSERT (atomic, no overdraft), idempotent per job, and `restoreCredits` returns credits when a job fails. There's no credit product in the catalog yet, because nothing consumes credits today.
 
+## Pro (lifetime, one-time)
+`pro-lifetime` in `src/content/catalog.json` is still a one-time Checkout payment (`mode: "payment"`). Its license opens **every** pack (`packsFor` in `server/catalog.ts`), including packs added later, and `/api/license` and `/api/purchase/claim` return `pro: true` with the pack list. A refund or dispute revokes it like any other license.
+- **Database**: Pro needs `migrations/0002_pro.sql` (it allows `kind = 'pro'` in `products`). Apply it before selling Pro: `npx wrangler d1 migrations apply pdfquick-forms --remote`.
+- **Pro features run on the buyer's device** (batch fill, Your brand, no ads), so documents still never leave it. The browser turns them on from the saved license, which the server checked when it was added. Because the code is public, a determined person could switch these local features on without paying; the premium templates themselves stay server-only behind the license.
+- **No ads**: `public/ads-loader.js` replaces the AdSense tag in `index.html`. It loads AdSense only when no Pro license is saved, and the build still strips it from document pages.
+
 ## Accounts you need
 | Service | Purpose |
 | --- | --- |

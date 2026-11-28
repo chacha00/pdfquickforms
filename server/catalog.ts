@@ -8,7 +8,8 @@ import data from "../src/content/catalog.json";
 
 export interface Product {
   id: string;
-  kind: "template_pack" | "credits";
+  /** "pro" = lifetime Pro license: every pack plus the Pro features. */
+  kind: "template_pack" | "credits" | "pro";
   name: string;
   description: string;
   amount: number; // minor units
@@ -29,6 +30,13 @@ export function catalog(): Product[] {
 
 export function productById(id: string): Product | undefined {
   return products.find((p) => p.id === id);
+}
+
+/** Pack ids a product unlocks: Pro unlocks every pack (including ones added later). */
+export function packsFor(product: Product | undefined, allPacks: string[]): string[] {
+  if (!product) return [];
+  if (product.kind === "pro") return allPacks;
+  return product.packId && allPacks.includes(product.packId) ? [product.packId] : [];
 }
 
 /** Tests only. */

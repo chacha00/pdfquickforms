@@ -154,7 +154,7 @@ test.describe("privacy and security", () => {
 
 test("premium page works without a payment backend: price shown, buying disabled honestly", async ({ page }) => {
   await page.goto("/premium");
-  await expect(page.getByTestId("price")).toHaveText("$4.99");
+  await expect(page.getByRole("region", { name: "Small Business Forms Pack" }).getByTestId("price")).toHaveText("$4.99");
   await expect(page.getByTestId("buy-pack-small-business")).toBeDisabled();
   await expect(page.getByTestId("buy-pack-small-business")).toHaveText(/aren't available yet/);
   await expect(page.getByText("one-time purchase")).toBeVisible();

@@ -2,6 +2,23 @@
   "currency": "usd",
   "products": [
     {
+      "id": "pro-lifetime",
+      "kind": "pro",
+      "name": "PDFQuick Forms Pro",
+      "description": "Every premium pack, batch fill from a spreadsheet, your logo on forms, and no ads. Pay once, keep it for life.",
+      "amount": 2900,
+      "currency": "usd",
+      "active": true,
+      "includes": [
+        "All 5 premium template packs (40 forms), plus future packs",
+        "Batch fill: fill one form for every row of a spreadsheet",
+        "Your logo, business name and brand color on any form",
+        "No ads anywhere on the site",
+        "One-time payment, no subscription"
+      ],
+      "taxCode": "txcd_10000000"
+    },
+    {
       "id": "pack-small-business",
       "kind": "template_pack",
       "packId": "small-business",
@@ -19,6 +36,90 @@
         "Incident Report",
         "Vendor Application",
         "Client Onboarding Checklist"
+      ],
+      "taxCode": "txcd_10000000"
+    },
+    {
+      "id": "pack-landlord",
+      "kind": "template_pack",
+      "packId": "landlord",
+      "name": "Landlord & Rental Pack",
+      "description": "Eight fillable forms for renting out a home or unit, from the application to the deposit return.",
+      "amount": 499,
+      "currency": "usd",
+      "active": true,
+      "includes": [
+        "Rental Application",
+        "Move-In / Move-Out Inspection",
+        "Lease Addendum",
+        "Repair Request & Work Log",
+        "Rent Receipt",
+        "Notice of Entry",
+        "Pet Agreement",
+        "Security Deposit Itemization"
+      ],
+      "taxCode": "txcd_10000000"
+    },
+    {
+      "id": "pack-contractor",
+      "kind": "template_pack",
+      "packId": "contractor",
+      "name": "Contractor & Trades Pack",
+      "description": "Eight fillable forms for contractors and trades: estimates, change orders, job logs and sign-off.",
+      "amount": 499,
+      "currency": "usd",
+      "active": true,
+      "includes": [
+        "Job Estimate",
+        "Change Order",
+        "Lien Waiver (Conditional)",
+        "Daily Job Log",
+        "Punch List",
+        "Job Site Safety Checklist",
+        "Subcontractor Agreement",
+        "Project Completion Certificate"
+      ],
+      "taxCode": "txcd_10000000"
+    },
+    {
+      "id": "pack-health-intake",
+      "kind": "template_pack",
+      "packId": "health-intake",
+      "name": "Health & Wellness Intake Pack",
+      "description": "Eight fillable intake and consent forms for clinics, therapists, trainers, salons and spas.",
+      "amount": 499,
+      "currency": "usd",
+      "active": true,
+      "includes": [
+        "New Patient Intake",
+        "Medical History",
+        "Consent to Treatment",
+        "Privacy Practices Acknowledgment",
+        "Appointment Request",
+        "Authorization to Release Records",
+        "Wellness Client Intake",
+        "Telehealth Consent"
+      ],
+      "taxCode": "txcd_10000000"
+    },
+    {
+      "id": "pack-events-schools",
+      "kind": "template_pack",
+      "packId": "events-schools",
+      "name": "Events & Schools Pack",
+      "description": "Eight fillable forms for events, schools, camps and clubs: sign-ups, permissions, waivers and attendance.",
+      "amount": 499,
+      "currency": "usd",
+      "active": true,
+      "includes": [
+        "Volunteer Sign-Up",
+        "Field Trip Permission & Medical",
+        "Vendor Booth Application",
+        "Sponsorship Commitment",
+        "Photo & Media Release",
+        "Activity Waiver & Release",
+        "Class / Camp Registration",
+        "Attendance Sign-In Sheet"
       ],
       "taxCode": "txcd_10000000"
     }

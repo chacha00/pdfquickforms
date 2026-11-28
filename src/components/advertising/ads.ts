@@ -60,7 +60,7 @@ export function loadAdScript(): Promise<void> {
   if (!AD_CLIENT) return Promise.reject(new Error("Ads not configured"));
   if (isDocumentPage(location.pathname)) return Promise.reject(new Error("No ads on document pages"));
   scriptPromise ??= new Promise((resolve, reject) => {
-    // The loader is already in every page's <head>; reuse it instead of loading it twice.
+    // public/ads-loader.js may already have added it to <head>; reuse it instead of loading it twice.
     if (document.querySelector('script[src*="pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"]')) return resolve();
     const s = document.createElement("script");
     s.async = true;

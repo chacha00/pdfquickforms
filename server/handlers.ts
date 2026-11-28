@@ -4,7 +4,7 @@
  * One-time payments only — Checkout is always created with mode "payment".
  */
 import type Stripe from "stripe";
-import { catalog, productById } from "./catalog";
+import { catalog, packsFor, productById } from "./catalog";
 import { balance } from "./credits";
 import { LICENSE_RE, licenseKeyFor, normalizeLicenseKey, randomLetters, sha256Hex } from "./crypto";
 import { alreadyProcessed, findLicense, recordCheckoutSession, reversePayment } from "./fulfillment";
@@ -28,6 +28,9 @@ export async function productsHandler(_req: Request, deps: Deps): Promise<Respon
       products: catalog()
         .filter((p) => p.active)
         .map(({ id, kind, name, description, amount, currency, packId, includes }) => ({ id, kind, name, description, amount, currency, packId, includes })),
+      packs: catalog()
+        .filter((p) => p.active && p.packId && PACKS[p.packId])
+        .map((p) => ({ packId: p.packId, name: p.name })),
     },
     200,
     { "cache-control": "public, max-age=60" },
@@ -172,11 +175,17 @@ export async function claimHandler(req: Request, deps: Deps): Promise<Response> 
       productId: row.product_id,
       productName: product?.name ?? row.product_id,
       packId: product?.packId ?? null,
+      ...entitlements(product),
       receiptUrl: row.receipt_url,
     });
   } catch (e) {
     return errorResponse(e);
   }
+}
+
+const allPacks = () => Object.keys(PACKS);
+function entitlements(product: ReturnType<typeof productById>) {
+  return { pro: product?.kind === "pro", packs: packsFor(product, allPacks()) };
 }
 
 // ------------------------------------------------------------ helpers for license-authenticated routes
@@ -197,11 +206,12 @@ export async function packHandler(req: Request, deps: Deps, packId: string): Pro
     if (req.method !== "GET") throw new HttpError(405, "Method not allowed.");
     const lic = await requireLicense(req, deps);
     const product = productById(lic.product_id);
-    if (!product || product.packId !== packId || !PACKS[packId]) throw new HttpError(403, "This license doesn't include that pack.", "not_entitled");
+    if (!PACKS[packId] || !packsFor(product, allPacks()).includes(packId)) throw new HttpError(403, "This license doesn't include that pack.", "not_entitled");
+    const packProduct = catalog().find((p) => p.packId === packId);
     await deps.db.prepare("INSERT INTO premium_downloads (license_id, pack_id, created_at) VALUES (?, ?, ?)").bind(lic.license_id, packId, deps.now().toISOString()).run();
     return json({
       packId,
-      name: product.name,
+      name: packProduct?.name ?? product?.name ?? packId,
       templates: PACKS[packId]!.map((t) => ({ id: t.id, title: t.title, description: t.description, ...t.build() })),
     });
   } catch (e) {
@@ -218,6 +228,7 @@ export async function licenseHandler(req: Request, deps: Deps): Promise<Response
       productId: lic.product_id,
       productName: product?.name ?? lic.product_id,
       packId: product?.packId ?? null,
+      ...entitlements(product),
       credits: await balance(deps.db, lic.license_id),
       receiptUrl: lic.receipt_url,
     });

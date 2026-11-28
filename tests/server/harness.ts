@@ -7,7 +7,7 @@ import type { D1Like, D1Stmt, Deps, Env, StripeLike } from "../../server/types";
 export function memoryD1(): D1Like & { raw: DatabaseSync } {
   const db = new DatabaseSync(":memory:");
   db.exec("PRAGMA foreign_keys = ON;");
-  db.exec(readFileSync(new URL("../../migrations/0001_payments.sql", import.meta.url), "utf8"));
+  for (const m of ["0001_payments.sql", "0002_pro.sql"]) db.exec(readFileSync(new URL(`../../migrations/${m}`, import.meta.url), "utf8"));
   const stmt = (sql: string, params: unknown[] = []): D1Stmt & { exec: () => { changes: number; rows: unknown[] } } => {
     const s = {
       bind: (...v: unknown[]) => stmt(sql, v),

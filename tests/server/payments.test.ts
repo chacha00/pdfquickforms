@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { route } from "../../server/handlers";
-import { __setCatalog, catalog } from "../../server/catalog";
+import { __setCatalog, catalog, productById } from "../../server/catalog";
+import { PACKS } from "../../server/premium/packs";
 import { balance, consumeCredits, restoreCredits } from "../../server/credits";
 import { LICENSE_RE, licenseKeyFor, purchaseIdFor } from "../../server/crypto";
 import { LICENSE_SECRET, ORIGIN, deps, event, get, post, session } from "./harness";
@@ -31,7 +32,14 @@ describe("GET /api/products", () => {
     const h = deps();
     const body = (await (await route(get("/api/products"), h.d)).json()) as { paymentsEnabled: boolean; products: { id: string; amount: number }[] };
     expect(body.paymentsEnabled).toBe(true);
-    expect(body.products.map((p) => [p.id, p.amount])).toEqual([[PACK, 499]]);
+    expect(body.products.map((p) => [p.id, p.amount])).toEqual([
+      ["pro-lifetime", 2900],
+      [PACK, 499],
+      ["pack-landlord", 499],
+      ["pack-contractor", 499],
+      ["pack-health-intake", 499],
+      ["pack-events-schools", 499],
+    ]);
   });
 
   it("reports payments disabled unless every secret is set and PAYMENTS_ENABLED=true", async () => {
@@ -273,7 +281,7 @@ describe("GET /api/packs/:id", () => {
     expect(r.status).toBe(200);
     expect(r.headers.get("cache-control")).toBe("no-store");
     const body = (await r.json()) as { templates: { title: string; pages: unknown[]; elements: { type: string }[] }[] };
-    expect(body.templates.map((t) => t.title)).toEqual(catalog()[0]!.includes);
+    expect(body.templates.map((t) => t.title)).toEqual(productById(PACK)!.includes);
     for (const t of body.templates) {
       expect(t.pages.length).toBeGreaterThan(0);
       expect(t.elements.filter((e) => e.type !== "paragraph" && e.type !== "heading" && e.type !== "line").length).toBeGreaterThan(5);
@@ -292,7 +300,65 @@ describe("GET /api/packs/:id", () => {
   it("GET /api/license describes the license", async () => {
     const { h, licenseKey } = await licensed();
     const body = await (await route(get("/api/license", { authorization: `Bearer ${licenseKey}` }), h.d)).json();
-    expect(body).toMatchObject({ productId: PACK, packId: "small-business", credits: 0 });
+    expect(body).toMatchObject({ productId: PACK, packId: "small-business", pro: false, packs: ["small-business"], credits: 0 });
+  });
+
+  it("a pack license can't open a different pack", async () => {
+    const { h, licenseKey } = await licensed();
+    expect((await route(get("/api/packs/landlord", { authorization: `Bearer ${licenseKey}` }), h.d)).status).toBe(403);
+  });
+});
+
+describe("Pro (lifetime, one-time)", () => {
+  async function pro() {
+    const h = deps();
+    const { id, s } = await buy(h, "pro-lifetime");
+    expect(s.mode).toBe("payment"); // still a one-time payment, never a subscription
+    expect(s.amount_subtotal).toBe(2900); // price from the server catalog
+    h.stripe.sessions.set(id, { ...s, payment_status: "paid" });
+    const claimed = (await (await route(post("/api/purchase/claim", { sessionId: id }), h.d)).json()) as { licenseKey: string; pro: boolean; packs: string[] };
+    return { h, ...claimed };
+  }
+
+  it("claim reports Pro and every pack", async () => {
+    const c = await pro();
+    expect(c.pro).toBe(true);
+    expect(c.packs.sort()).toEqual(Object.keys(PACKS).sort());
+  });
+
+  it("unlocks every pack, each with its own name and templates", async () => {
+    const { h, licenseKey } = await pro();
+    for (const packId of Object.keys(PACKS)) {
+      const r = await route(get(`/api/packs/${packId}`, { authorization: `Bearer ${licenseKey}` }), h.d);
+      expect(r.status).toBe(200);
+      const body = (await r.json()) as { name: string; templates: { title: string }[] };
+      expect(body.name).toBe(catalog().find((p) => p.packId === packId)!.name);
+      expect(body.templates.map((t) => t.title)).toEqual(catalog().find((p) => p.packId === packId)!.includes);
+    }
+    expect((await route(get("/api/packs/not-a-pack", { authorization: `Bearer ${licenseKey}` }), h.d)).status).toBe(403);
+  });
+
+  it("a refunded Pro license loses access", async () => {
+    const { h, licenseKey } = await pro();
+    h.db.raw.prepare("UPDATE purchases SET status = 'refunded'").run();
+    expect((await route(get("/api/packs/landlord", { authorization: `Bearer ${licenseKey}` }), h.d)).status).toBe(403);
+  });
+});
+
+describe("premium packs content", () => {
+  it("every pack in the catalog has templates, and every template builds with unique field names", () => {
+    for (const p of catalog().filter((x) => x.kind === "template_pack")) {
+      const templates = PACKS[p.packId!];
+      expect(templates, p.id).toBeDefined();
+      expect(templates!.map((t) => t.title)).toEqual(p.includes);
+      for (const t of templates!) {
+        const { pages, elements } = t.build();
+        expect(pages.length, t.id).toBeGreaterThan(0);
+        const names = elements.filter((e) => e.name && e.type !== "radio").map((e) => e.name);
+        expect(new Set(names).size, t.id).toBe(names.length);
+        for (const e of elements) expect(pages.some((pg) => pg.id === e.pageId)).toBe(true);
+      }
+    }
   });
 });
 

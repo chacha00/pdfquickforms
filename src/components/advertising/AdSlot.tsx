@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
+import { hasPro } from "../../lib/purchases";
 import { AD_CLIENT, AD_SLOTS, getConsent, loadAdScript, onConsent, type AdPlacement, type Consent } from "./ads";
 
 declare global {
@@ -19,6 +20,7 @@ export function AdSlot({ placement, className = "" }: { placement: AdPlacement; 
   const ins = useRef<HTMLModElement>(null);
   const pushed = useRef(false);
   const slot = AD_SLOTS[placement];
+  const [pro] = useState(() => hasPro());
 
   useEffect(() => onConsent(setC), []);
 
@@ -35,6 +37,7 @@ export function AdSlot({ placement, className = "" }: { placement: AdPlacement; 
       });
   }, [consent, slot]);
 
+  if (pro) return null; // Pro: no ads
   if (!AD_CLIENT || !slot) {
     // Placeholders: development, or test builds with VITE_AD_PLACEHOLDERS=1. Never in a normal production build.
     if (!import.meta.env.DEV && import.meta.env.VITE_AD_PLACEHOLDERS !== "1") return null;
