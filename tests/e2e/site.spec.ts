@@ -247,6 +247,48 @@ test("fill tool: pick your own font and color, download keeps it, print opens th
   await popup.close();
 });
 
+test("fill tool: undo and redo answers and the answer style", async ({ page }) => {
+  await page.goto("/fill-pdf-online");
+  await page.getByTestId("file-input").setInputFiles(fixture("existing-form.pdf"));
+  const box = page.getByRole("textbox", { name: "Existing name" });
+  const agree = page.getByRole("checkbox", { name: "Existing agree" });
+  const undoBtn = page.getByTestId("fill-undo");
+  const redoBtn = page.getByTestId("fill-redo");
+  await expect(undoBtn).toBeDisabled();
+  const before = await box.inputValue();
+
+  await box.fill("Ada Lovelace");
+  await agree.click();
+  const wasChecked = await agree.isChecked();
+  const font = page.getByTestId("answer-style").getByLabel("Font");
+  const fontBefore = await font.inputValue();
+  await font.selectOption("courier");
+
+  // Button undoes the font, then the checkbox.
+  await undoBtn.click();
+  await expect(font).toHaveValue(fontBefore);
+  await undoBtn.click();
+  await expect(agree).toBeChecked({ checked: !wasChecked });
+  await expect(box).toHaveValue("Ada Lovelace");
+  // Ctrl+Z undoes the typing as one step, even with the cursor in the box.
+  await box.focus();
+  await page.keyboard.press("Control+z");
+  await expect(box).toHaveValue(before);
+  await expect(undoBtn).toBeDisabled();
+
+  // Redo brings it all back.
+  await redoBtn.click();
+  await expect(box).toHaveValue("Ada Lovelace");
+  await page.keyboard.press("Control+Shift+z");
+  await expect(agree).toBeChecked({ checked: wasChecked });
+  await redoBtn.click();
+  await expect(font).toHaveValue("courier");
+  await expect(redoBtn).toBeDisabled();
+
+  const fields = await readFields(await downloadBytes(await clickDownload(page)));
+  expect(fields.find((f) => f.name === "Existing name")?.value).toBe("Ada Lovelace");
+});
+
 test.describe("mobile @mobile", () => {
   for (const path of ["/", "/make-pdf-fillable", "/free-pdf-templates", "/status"]) {
     test(`${path} has no horizontal overflow @mobile`, async ({ page }) => {

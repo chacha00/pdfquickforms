@@ -382,8 +382,8 @@ export function Editor({ startWith }: { startWith: StartRequest }) {
           )}
         </div>
         <span className="mx-1 hidden h-6 w-px bg-line md:block" aria-hidden />
-        <TopButton icon={Undo2} label="Undo" iconOnly onClick={api.undo} disabled={!api.canUndo} shortcut="Control+Z" />
-        <TopButton icon={Redo2} label="Redo" iconOnly onClick={api.redo} disabled={!api.canRedo} shortcut="Control+Shift+Z" />
+        <TopButton icon={Undo2} label="Undo" shortLabel onClick={api.undo} disabled={!api.canUndo} shortcut="Control+Z" title="Undo (Ctrl+Z)" />
+        <TopButton icon={Redo2} label="Redo" shortLabel onClick={api.redo} disabled={!api.canRedo} shortcut="Control+Shift+Z" title="Redo (Ctrl+Shift+Z)" />
         <div className="hidden items-center gap-0.5 lg:flex" role="group" aria-label="Zoom">
           <TopButton icon={Minus} label="Zoom out" iconOnly onClick={() => zoomStep(-1)} />
           <label className="sr-only" htmlFor="zoom">
@@ -620,8 +620,10 @@ function TopButton({
   onClick,
   disabled,
   iconOnly,
+  shortLabel,
   pressed,
   shortcut,
+  title,
   className = "",
   id,
 }: {
@@ -630,8 +632,11 @@ function TopButton({
   onClick: () => void;
   disabled?: boolean;
   iconOnly?: boolean;
+  /** Show the label only on wider screens (icon alone on phones). */
+  shortLabel?: boolean;
   pressed?: boolean;
   shortcut?: string;
+  title?: string;
   className?: string;
   id?: string;
 }) {
@@ -641,14 +646,14 @@ function TopButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      aria-label={iconOnly ? label : undefined}
+      aria-label={iconOnly || shortLabel ? label : undefined}
       aria-pressed={pressed}
       aria-keyshortcuts={shortcut}
-      title={label}
+      title={title ?? label}
       className={`inline-flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-medium text-ink hover:bg-slate-100 disabled:opacity-40 aria-pressed:bg-primary-soft aria-pressed:text-primary-hover ${className}`}
     >
       <Icon className={`h-4 w-4 ${Icon === Loader2 ? "animate-spin" : ""}`} aria-hidden />
-      {!iconOnly && <span>{label}</span>}
+      {!iconOnly && <span className={shortLabel ? "hidden sm:inline" : undefined}>{label}</span>}
     </button>
   );
 }

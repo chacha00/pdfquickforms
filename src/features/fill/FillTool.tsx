@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { Download, Loader2, Printer, RotateCcw } from "lucide-react";
+import { Download, Loader2, Printer, Redo2, RotateCcw, Undo2 } from "lucide-react";
 import { Logo } from "../../components/layout/Logo";
 import { PageBackground } from "../../components/canvas/PageBackground";
 import { FieldControl, type ControlKind } from "../../components/fields/FieldControl";
@@ -18,6 +18,12 @@ import { setEditorStart, takeFillStart } from "../start/session";
 import { fieldFont, isEmbeddedFont } from "../../lib/forms/fonts";
 import { AnswerStyleBar, loadAnswerStyle, saveAnswerStyle } from "./AnswerStyleBar";
 import type { AnswerStyle } from "../../lib/pdf/forms/inspect";
+import { canRedo, canUndo, commit, initHistory, redo, undo, type History } from "../../lib/forms/history";
+
+interface FillState {
+  values: Record<string, FieldValue>;
+  style: AnswerStyle;
+}
 
 export function FillTool() {
   const [file, setFile] = useState<{ bytes: Uint8Array; name: string } | null>(() => takeFillStart() ?? null);
@@ -56,14 +62,32 @@ function Filler({ file, onReset }: { file: { bytes: Uint8Array; name: string }; 
   const pdf = usePdfDocument(file.bytes);
   const [info, setInfo] = useState<PdfInspection | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [values, setValues] = useState<Record<string, FieldValue>>({});
+  // Answers and the answer style share one undo history (typing in one box counts as one step).
+  const [hist, setHist] = useState<History<FillState>>(() => initHistory({ values: {}, style: loadAnswerStyle() }));
+  const { values, style } = hist.present;
+  const setValue = (name: string, v: FieldValue) =>
+    setHist((h) => commit(h, { ...h.present, values: { ...h.present.values, [name]: v } }, { coalesce: `value:${name}` }));
   const [flatten, setFlatten] = useState<"editable" | "flat">("editable");
   const [busy, setBusy] = useState<null | "download" | "print">(null);
-  const [style, setStyleState] = useState<AnswerStyle>(loadAnswerStyle);
-  const setStyle = (st: AnswerStyle) => {
-    setStyleState(st);
-    saveAnswerStyle(st);
-  };
+  const setStyle = (st: AnswerStyle) => setHist((h) => commit(h, { ...h.present, style: st }, { coalesce: "style" }));
+  const doUndo = () => setHist(undo);
+  const doRedo = () => setHist(redo);
+  useEffect(() => saveAnswerStyle(style), [style]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const k = e.key.toLowerCase();
+      if (k === "z" && !e.shiftKey) {
+        e.preventDefault();
+        setHist(undo);
+      } else if (k === "y" || (k === "z" && e.shiftKey)) {
+        e.preventDefault();
+        setHist(redo);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const [done, setDone] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const [vw, setVw] = useState(800);
@@ -167,6 +191,12 @@ function Filler({ file, onReset }: { file: { bytes: Uint8Array; name: string }; 
         <p className="min-w-0 flex-1 truncate text-sm font-semibold text-ink" title={file.name}>
           Filling: {file.name}
         </p>
+        <Button variant="ghost" size="sm" onClick={doUndo} disabled={!canUndo(hist)} aria-keyshortcuts="Control+Z" title="Undo (Ctrl+Z)" data-testid="fill-undo">
+          <Undo2 className="h-4 w-4" aria-hidden /> Undo
+        </Button>
+        <Button variant="ghost" size="sm" onClick={doRedo} disabled={!canRedo(hist)} aria-keyshortcuts="Control+Shift+Z" title="Redo (Ctrl+Shift+Z)" data-testid="fill-redo">
+          <Redo2 className="h-4 w-4" aria-hidden /> Redo
+        </Button>
         <Button variant="ghost" size="sm" onClick={onReset}>
           <RotateCcw className="h-4 w-4" aria-hidden /> Another PDF
         </Button>
@@ -227,7 +257,7 @@ function Filler({ file, onReset }: { file: { bytes: Uint8Array; name: string }; 
                             label={f.type === "radio" ? `${f.name}: ${w.option}` : f.name}
                             value={v}
                             radioChecked={f.type === "radio" ? v === w.option : undefined}
-                            onChange={(nv) => setValues((x) => ({ ...x, [f.name]: f.type === "radio" ? (w.option ?? "") : nv }))}
+                            onChange={(nv) => setValue(f.name, f.type === "radio" ? (w.option ?? "") : nv)}
                             scale={scale}
                             options={f.options}
                             multiSelect={f.multiSelect}
