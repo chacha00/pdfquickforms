@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { PDFDict, PDFDocument, PDFName } from "pdf-lib";
-import { clickAt, clickDownload, downloadBytes, fixture, openBlank, openPdf, pdfjsWidgets, place, readFields, trackConsoleErrors } from "./helpers";
+import { clickAt, clickDownload, dragOn, downloadBytes, fixture, openBlank, openPdf, pdfjsWidgets, place, readFields, trackConsoleErrors } from "./helpers";
 
 let errors: string[] = [];
 test.beforeEach(({ page }) => {
@@ -297,6 +297,39 @@ test("edit text in an uploaded PDF: covers the old words and retypes them; white
   await pdf.loadingTask.destroy();
   expect(pageText).toContain("Volunteer application");
   expect((await readFields(bytes)).map((f) => f.name)).toContain("Text 1");
+});
+
+test("eraser: drag over words to erase them; stays on for the next drag; undo brings them back", async ({ page }) => {
+  await openPdf(page, "paper-form.pdf");
+  const eraser = page.getByRole("button", { name: "Eraser", exact: true });
+  await eraser.click();
+  await expect(eraser).toHaveAttribute("aria-pressed", "true");
+  // "Phone:" sits on the baseline at y = 792 - 610.
+  await dragOn(page, 1, 66, 168, 115, 189);
+  await expect(page.getByTestId("erase-preview")).toHaveCount(0);
+  await expect(page.getByText("Cover color", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Cover color: hex code")).toHaveValue("#ffffff");
+  await expect(eraser).toHaveAttribute("aria-pressed", "true");
+  // A second drag erases the newsletter line; a plain click erases nothing.
+  await dragOn(page, 1, 66, 792 - 550 - 12, 220, 792 - 550 + 5);
+  await clickAt(page, 1, 400, 400);
+
+  await page.getByRole("button", { name: "Edit text", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Change the text “Membership application”" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Change the text “Phone:”/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Send me the newsletter/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Edit text", exact: true }).click();
+
+  await page.keyboard.press("Control+z");
+  await page.getByRole("button", { name: "Edit text", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Send me the newsletter/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Change the text “Phone:”/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Edit text", exact: true }).click();
+
+  // The download still works with the erased area in it.
+  const bytes = await downloadBytes(await clickDownload(page));
+  const { PDFDocument } = await import("pdf-lib");
+  expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1);
 });
 
 test("every template exports without errors", async ({ page }) => {

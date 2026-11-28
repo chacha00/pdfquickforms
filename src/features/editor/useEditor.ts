@@ -32,7 +32,8 @@ export interface Doc {
 }
 
 /** "edit-text" = click a line of the uploaded PDF's text to cover it and retype it. */
-export type Tool = "select" | "edit-text" | ElementType;
+/** "erase" = drag over part of an uploaded page to cover it (adds a white-out box). */
+export type Tool = "select" | "edit-text" | "erase" | ElementType;
 export type Zoom = "fit-width" | "fit-page" | number;
 export type Mode = "design" | "preview";
 

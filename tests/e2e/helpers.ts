@@ -98,3 +98,24 @@ export async function openPdf(page: Page, name: string, autoDetect = false) {
   await expect(page).toHaveURL(/\/editor$/);
   await expect(page.getByTestId("page-surface-1")).toBeVisible();
 }
+
+/** Drag across a page surface between two points in PDF points (display space). */
+export async function dragOn(page: Page, pageNo: number, x0: number, y0: number, x1: number, y1: number, pageWidthPt = 612) {
+  const surface = page.getByTestId(`page-surface-${pageNo}`);
+  await surface.waitFor();
+  const pts = await surface.evaluate(
+    (el, [ax, ay, bx, by, w]) => {
+      const s = el.getBoundingClientRect().width / w;
+      const main = el.closest("main") ?? document.scrollingElement!;
+      main.scrollBy(0, el.getBoundingClientRect().top + ((ay + by) / 2) * s - window.innerHeight / 2);
+      const r = el.getBoundingClientRect();
+      return [r.left + ax * s, r.top + ay * s, r.left + bx * s, r.top + by * s];
+    },
+    [x0, y0, x1, y1, pageWidthPt] as const,
+  );
+  await page.mouse.move(pts[0]!, pts[1]!);
+  await page.mouse.down();
+  await page.mouse.move((pts[0]! + pts[2]!) / 2, (pts[1]! + pts[3]!) / 2, { steps: 4 });
+  await page.mouse.move(pts[2]!, pts[3]!, { steps: 4 });
+  await page.mouse.up();
+}

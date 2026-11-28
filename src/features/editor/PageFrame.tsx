@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { PageBackground } from "../../components/canvas/PageBackground";
 import { FieldControl } from "../../components/fields/FieldControl";
 import { TYPE_LABEL, createElement, type El, type ElementType, type PageModel } from "../../lib/forms/model";
 import { pageTextLines, type TextLine } from "./pageText";
+import { coverColor, dragBox, edgePoints, sampleImage } from "./erase";
 import type { Guides } from "../../lib/forms/snap";
 import type { ExistingField, FieldValue } from "../../lib/pdf/forms/inspect";
 import { ElementBox } from "./ElementBox";
@@ -64,6 +65,9 @@ export function PageFrame({
       live = false;
     };
   }, [editingText, pdf, page]);
+  const erasing = design && tool === "erase";
+  const frameRef = useRef<HTMLDivElement>(null);
+  const [drag, setDrag] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const whiteouts = els.filter((e) => e.type === "whiteout");
   const editable = editingText ? (lines ?? []).filter((l) => !whiteouts.some((wo) => covers(wo, lineBox(l)))) : [];
 
@@ -90,6 +94,22 @@ export function PageFrame({
     onPlaced(text);
   }
 
+  const toPage = (clientX: number, clientY: number, rect: DOMRect) => ({
+    x: Math.max(0, Math.min(page.width, (clientX - rect.left) / scale)),
+    y: Math.max(0, Math.min(page.height, (clientY - rect.top) / scale)),
+  });
+
+  /** Finish an Eraser drag: cover the area in the page's own background color. */
+  function finishErase(d: { x0: number; y0: number; x1: number; y1: number }) {
+    const box = dragBox({ x: d.x0, y: d.y0 }, { x: d.x1, y: d.y1 });
+    if (box.width < 2 || box.height < 2) return;
+    const img = page.kind === "pdf" ? (frameRef.current?.querySelector("img") ?? null) : null;
+    const background = coverColor(sampleImage(img, edgePoints(box, page.width, page.height), page.width));
+    const cover = { ...createElement("whiteout", page.id, { x: 0, y: 0 }, { elements: [] }), ...box, background };
+    api.addElements([cover], cover.id);
+    api.set({ tool: "erase" }); // keep erasing until the person picks another tool
+  }
+
   function place(type: ElementType, clientX: number, clientY: number, rect: DOMRect) {
     const el = api.addElement(type, page.id, { x: (clientX - rect.left) / scale, y: (clientY - rect.top) / scale });
     if (el) onPlaced(el);
@@ -97,18 +117,40 @@ export function PageFrame({
 
   return (
     <section aria-label={`Page ${index + 1} of ${total}`} className="mx-auto" style={{ width: w }} data-page-index={index}>
-      <div className="relative bg-white shadow-lift ring-1 ring-slate-300" style={{ width: w, height: h }}>
+      <div ref={frameRef} className="relative bg-white shadow-lift ring-1 ring-slate-300" style={{ width: w, height: h }}>
         <PageBackground doc={page.kind === "pdf" ? pdf : null} index={page.kind === "pdf" ? page.index : null} width={w} height={h} />
         <div
           data-testid={`page-surface-${index + 1}`}
-          className={`absolute inset-0 ${design && tool !== "select" && tool !== "edit-text" ? "cursor-crosshair" : ""}`}
+          className={`absolute inset-0 ${design && tool !== "select" && tool !== "edit-text" ? "cursor-crosshair" : ""} ${erasing ? "touch-none" : ""}`}
           onPointerDown={(e) => {
             if (e.target !== e.currentTarget || !design) return;
             if (tool === "select") return api.set({ selectedId: null });
-            if (tool === "edit-text") return;
+            if (tool === "edit-text" || tool === "erase") return;
             e.preventDefault(); // keep focus on the field we're about to create
             place(tool, e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
           }}
+          onPointerDownCapture={(e) => {
+            // While erasing, a drag can start anywhere, even on top of a box already placed.
+            if (erasing && e.button === 0) {
+              e.preventDefault();
+              e.stopPropagation();
+              e.currentTarget.setPointerCapture?.(e.pointerId);
+              const p = toPage(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
+              setDrag({ x0: p.x, y0: p.y, x1: p.x, y1: p.y });
+            }
+          }}
+          onPointerMove={(e) => {
+            if (!drag) return;
+            const p = toPage(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
+            setDrag({ ...drag, x1: p.x, y1: p.y });
+          }}
+          onPointerUp={(e) => {
+            if (!drag) return;
+            const p = toPage(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
+            setDrag(null);
+            finishErase({ ...drag, x1: p.x, y1: p.y });
+          }}
+          onPointerCancel={() => setDrag(null)}
           onDragOver={(e) => {
             if (design && e.dataTransfer.types.includes(TOOL_MIME)) e.preventDefault();
           }}
@@ -195,6 +237,16 @@ export function PageFrame({
               onGuides={setGuides}
             />
           ))}
+          {drag && (() => {
+            const b = dragBox({ x: drag.x0, y: drag.y0 }, { x: drag.x1, y: drag.y1 });
+            return (
+              <div
+                data-testid="erase-preview"
+                className="pointer-events-none absolute border-2 border-dashed border-rose-500 bg-white/80"
+                style={{ left: b.left * scale, top: b.top * scale, width: b.width * scale, height: b.height * scale, zIndex: 30 }}
+              />
+            );
+          })()}
           {guides?.x.map((x, i) => <div key={`gx${i}`} className="pointer-events-none absolute top-0 h-full w-px bg-fuchsia-500" style={{ left: x * scale }} />)}
           {guides?.y.map((y, i) => <div key={`gy${i}`} className="pointer-events-none absolute left-0 h-px w-full bg-fuchsia-500" style={{ top: y * scale }} />)}
         </div>
@@ -205,7 +257,9 @@ export function PageFrame({
             ? page.kind === "pdf"
               ? `Page ${index + 1}: ${editable.length} lines of text you can change.`
               : ""
-            : `Click on page ${index + 1} to place the ${TYPE_LABEL[tool].toLowerCase()}.`}
+            : tool === "erase"
+              ? `Page ${index + 1}: drag over anything on the page to erase it.`
+              : `Click on page ${index + 1} to place the ${TYPE_LABEL[tool].toLowerCase()}.`}
         </p>
       )}
     </section>

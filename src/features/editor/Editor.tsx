@@ -38,6 +38,7 @@ import {
   type LucideIcon,
   Type,
   Eraser,
+  RectangleHorizontal,
 } from "lucide-react";
 import { Logo } from "../../components/layout/Logo";
 import { Alert, Button } from "../../components/ui/primitives";
@@ -79,9 +80,11 @@ const LAYOUT_TOOLS: [ElementType, LucideIcon][] = [
 ];
 const EXISTING_TEXT_TOOLS: [Tool, LucideIcon][] = [
   ["edit-text", Type],
-  ["whiteout", Eraser],
+  ["erase", Eraser],
+  ["whiteout", RectangleHorizontal],
 ];
-const toolLabel = (t: Tool) => (t === "edit-text" ? "Edit text" : t === "select" ? "Select" : TYPE_LABEL[t]);
+const PICK_TOOLS = new Set<Tool>(["edit-text", "erase"]);
+const toolLabel = (t: Tool) => (t === "edit-text" ? "Edit text" : t === "erase" ? "Eraser" : t === "select" ? "Select" : TYPE_LABEL[t]);
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const PT_TO_PX = 96 / 72;
 
@@ -330,7 +333,7 @@ export function Editor({ startWith }: { startWith: StartRequest }) {
             <div>
               <ToolGroup title="Change existing text" tools={EXISTING_TEXT_TOOLS} api={api} />
               <p className="mt-2 text-xs text-muted-strong">
-                <strong>Edit text:</strong> click any words in your PDF to retype them. <strong>White-out:</strong> click the page to cover words, then add a field on top.
+                <strong>Edit text:</strong> click any words in your PDF to retype them. <strong>Eraser:</strong> drag over anything on the page to erase it. <strong>White-out:</strong> click to place a cover box, then add a field on top.
               </p>
               <p className="mt-1 text-xs text-muted-strong" data-testid="whiteout-note">
                 These cover the old words on the page. The original text is still inside the file (it can be found by copying or searching), so don't use this to hide private information.
@@ -661,10 +664,10 @@ function ToolGroup({ title, tools, api }: { title: string; tools: [Tool, LucideI
           <button
             key={type}
             type="button"
-            draggable={type !== "edit-text"}
+            draggable={!PICK_TOOLS.has(type)}
             aria-pressed={api.s.tool === type}
             onDragStart={(e) => {
-              if (type === "edit-text") return e.preventDefault();
+              if (PICK_TOOLS.has(type)) return e.preventDefault();
               e.dataTransfer.setData(TOOL_MIME, type);
               e.dataTransfer.effectAllowed = "copy";
             }}
