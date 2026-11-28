@@ -3,6 +3,7 @@ import { ArrowDownToLine, ArrowUpToLine, Check, Copy, PenLine, Plus, Trash2, X }
 import { Button, inputClass } from "../../components/ui/primitives";
 import { Modal } from "../../components/ui/Modal";
 import { TYPE_LABEL, isField, sanitizeFieldName, usedNames, type DateFormat, type El, type FontFamily } from "../../lib/forms/model";
+import { COLOR_SWATCHES, EMBEDDED_FONTS, STANDARD_FONTS, fieldFont, fontInfo } from "../../lib/forms/fonts";
 import { SignaturePad } from "./SignaturePad";
 import { pickImage } from "./pickImage";
 import type { EditorApi } from "./useEditor";
@@ -21,10 +22,10 @@ function Row({ label, children, htmlFor, hint }: { label: string; children: Reac
 
 const small = `${inputClass} !h-9 !text-sm`;
 
-function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+function Toggle({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
   return (
-    <label className="flex min-h-9 items-center gap-2 text-sm text-ink">
-      <input type="checkbox" className="h-4 w-4 accent-primary" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+    <label className={`flex min-h-9 items-center gap-2 text-sm text-ink ${disabled ? "opacity-50" : ""}`}>
+      <input type="checkbox" className="h-4 w-4 accent-primary" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       {label}
     </label>
   );
@@ -32,18 +33,69 @@ function Toggle({ label, checked, onChange }: { label: string; checked: boolean;
 
 function ColorRow({ label, value, onChange, allowNone }: { label: string; value: string | null | undefined; onChange: (v: string | null) => void; allowNone?: boolean }) {
   const id = useId();
+  const [draft, setDraft] = useState<string | null>(null);
+  const current = value ? value.toLowerCase() : null;
+  const commitHex = (raw: string) => {
+    const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(raw.trim());
+    setDraft(null);
+    if (!m) return;
+    const h = m[1]!.length === 3 ? [...m[1]!].map((c) => c + c).join("") : m[1]!;
+    onChange(`#${h.toLowerCase()}`);
+  };
   return (
-    <div className="flex items-center justify-between gap-2">
-      <label htmlFor={id} className="text-xs font-semibold text-ink">
-        {label}
-      </label>
-      <div className="flex items-center gap-2">
+    <div role="group" aria-labelledby={`${id}-l`} className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span id={`${id}-l`} className="text-xs font-semibold text-ink">
+          {label}
+        </span>
         {allowNone && (
           <label className="flex items-center gap-1 text-xs text-muted-strong">
             <input type="checkbox" className="accent-primary" checked={!value} onChange={(e) => onChange(e.target.checked ? null : "#000000")} /> None
           </label>
         )}
-        <input id={id} type="color" value={value ?? "#ffffff"} disabled={!value} onChange={(e) => onChange(e.target.value)} className="h-8 w-10 cursor-pointer rounded border border-line disabled:opacity-40" />
+      </div>
+      <div className="flex flex-wrap items-center gap-1">
+        {COLOR_SWATCHES.map((c) => (
+          <button
+            key={c}
+            type="button"
+            aria-label={`${label} ${c}`}
+            aria-pressed={current === c}
+            title={c}
+            onClick={() => onChange(c)}
+            className={`h-6 w-6 rounded-md border ${current === c ? "border-primary ring-2 ring-primary ring-offset-1" : "border-line"}`}
+            style={{ background: c }}
+          />
+        ))}
+      </div>
+      <div className="flex items-center gap-2">
+        <label className="sr-only" htmlFor={`${id}-picker`}>
+          {label}: custom color
+        </label>
+        <input
+          id={`${id}-picker`}
+          type="color"
+          value={value ?? "#ffffff"}
+          disabled={!value}
+          onChange={(e) => onChange(e.target.value)}
+          className="h-8 w-10 cursor-pointer rounded border border-line disabled:opacity-40"
+        />
+        <label className="sr-only" htmlFor={`${id}-hex`}>
+          {label}: hex code
+        </label>
+        <input
+          id={`${id}-hex`}
+          className={`${small} !w-28 font-mono`}
+          disabled={!value}
+          value={draft ?? value ?? ""}
+          placeholder="#000000"
+          spellCheck={false}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={(e) => commitHex(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") commitHex((e.target as HTMLInputElement).value);
+          }}
+        />
       </div>
     </div>
   );
@@ -55,7 +107,10 @@ export function PropertiesPanel({ api, el }: { api: EditorApi; el: El }) {
   const u = (patch: Partial<El>, key?: string) => api.updateEl(el.id, patch, key);
   const field = isField(el.type);
   const textLike = ["text", "email", "phone", "date", "dropdown", "listbox"].includes(el.type);
-  const typography = textLike || el.type === "heading" || el.type === "paragraph";
+  const pageText = el.type === "heading" || el.type === "paragraph";
+  const typography = textLike || pageText;
+  const [appliedMsg, setAppliedMsg] = useState<{ id: string; text: string } | null>(null);
+  const applied = appliedMsg?.id === el.id ? appliedMsg.text : null;
   const names = usedNames(api.doc.elements.filter((e) => e.id !== el.id), api.reservedNames);
   const nameValue = el.type === "radio" ? el.group ?? "" : el.name ?? "";
   const nameClash = field && nameValue && el.type !== "radio" && names.has(sanitizeFieldName(nameValue));
@@ -231,29 +286,56 @@ export function PropertiesPanel({ api, el }: { api: EditorApi; el: El }) {
 
       {/* ---- typography */}
       {typography && (
-        <div className="grid grid-cols-2 gap-2">
-          <Row label="Font" htmlFor="p-font">
-            <select id="p-font" className={small} value={el.font ?? "helvetica"} onChange={(e) => u({ font: e.target.value as FontFamily })}>
-              <option value="helvetica">Helvetica</option>
-              <option value="times">Times</option>
-              <option value="courier">Courier</option>
+        <div className="space-y-2">
+          <Row
+            label="Font"
+            htmlFor="p-font"
+            hint={pageText ? undefined : "Fillable fields use Helvetica, Times or Courier so typed answers look right in every PDF reader. Headings and paragraphs have more fonts."}
+          >
+            <select
+              id="p-font"
+              className={small}
+              value={pageText ? fontInfo(el.font).id : fieldFont(el.font)}
+              style={{ fontFamily: fontInfo(pageText ? el.font : fieldFont(el.font)).css }}
+              onChange={(e) => {
+                const font = e.target.value as FontFamily;
+                u({ font, italic: fontInfo(font).hasItalic ? el.italic : false });
+              }}
+            >
+              <optgroup label="Standard (fields and text)">
+                {STANDARD_FONTS.map((f) => (
+                  <option key={f.id} value={f.id} style={{ fontFamily: f.css }}>
+                    {f.label}
+                  </option>
+                ))}
+              </optgroup>
+              {pageText && (
+                <optgroup label="More fonts (headings and paragraphs)">
+                  {EMBEDDED_FONTS.map((f) => (
+                    <option key={f.id} value={f.id} style={{ fontFamily: f.css }}>
+                      {f.label}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </Row>
-          <Row label="Size" htmlFor="p-size">
-            <input id="p-size" type="number" min={4} max={96} className={small} value={el.fontSize ?? 11} onChange={(e) => u({ fontSize: Math.max(4, Math.min(96, Number(e.target.value) || 11)) }, `size:${el.id}`)} />
-          </Row>
-          <Row label="Align" htmlFor="p-align">
-            <select id="p-align" className={small} value={el.align ?? "left"} onChange={(e) => u({ align: e.target.value as El["align"] })}>
-              <option value="left">Left</option>
-              <option value="center">Center</option>
-              <option value="right">Right</option>
-            </select>
-          </Row>
-          {(el.type === "heading" || el.type === "paragraph") && (
-            <div className="flex items-end">
-              <Toggle label="Bold" checked={!!el.bold} onChange={(v) => u({ bold: v })} />
-            </div>
-          )}
+          <div className="grid grid-cols-2 gap-2">
+            <Row label="Size" htmlFor="p-size">
+              <input id="p-size" type="number" min={4} max={96} className={small} value={el.fontSize ?? 11} onChange={(e) => u({ fontSize: Math.max(4, Math.min(96, Number(e.target.value) || 11)) }, `size:${el.id}`)} />
+            </Row>
+            <Row label="Align" htmlFor="p-align">
+              <select id="p-align" className={small} value={el.align ?? "left"} onChange={(e) => u({ align: e.target.value as El["align"] })}>
+                <option value="left">Left</option>
+                <option value="center">Center</option>
+                <option value="right">Right</option>
+              </select>
+            </Row>
+          </div>
+          <div className="flex gap-4">
+            <Toggle label="Bold" checked={!!el.bold} onChange={(v) => u({ bold: v })} />
+            <Toggle label="Italic" checked={!!el.italic && fontInfo(el.font).hasItalic} disabled={!fontInfo(el.font).hasItalic} onChange={(v) => u({ italic: v })} />
+          </div>
         </div>
       )}
 
@@ -261,6 +343,26 @@ export function PropertiesPanel({ api, el }: { api: EditorApi; el: El }) {
       <div className="space-y-2">
         {(typography || el.type === "checkbox" || el.type === "radio" || el.type === "line" || el.type === "signature") && (
           <ColorRow label={el.type === "line" ? "Line color" : el.type === "checkbox" || el.type === "radio" ? "Mark color" : "Text color"} value={el.color} onChange={(v) => u({ color: v ?? "#000000" })} />
+        )}
+        {typography && (
+          <div>
+            <Button
+              variant="ghost"
+              size="sm"
+              data-testid="apply-style-all"
+              onClick={() => {
+                const n = api.applyTextStyle(el.id);
+                setAppliedMsg({ id: el.id, text: n ? `Applied to ${n} other ${pageText ? (n === 1 ? "heading or paragraph" : "headings and paragraphs") : n === 1 ? "field" : "fields"}.` : "Nothing else to apply it to yet." });
+              }}
+            >
+              {pageText ? "Use this font and color for all headings and paragraphs" : "Use this font and color for all fields"}
+            </Button>
+            {applied && (
+              <p role="status" className="mt-1 text-xs text-muted-strong">
+                {applied}
+              </p>
+            )}
+          </div>
         )}
         {el.type !== "line" && el.type !== "image" && el.type !== "signature" && (
           <>

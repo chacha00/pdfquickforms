@@ -2,7 +2,9 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage, type RGB }
 import { PdfError, normalizeRotation } from "../engine";
 import type { PageBox } from "../../coordinates/geometry";
 import type { Rotation } from "../rotation";
-import type { FontFamily } from "../../forms/model";
+import type { FontFamily, StandardFontFamily } from "../../forms/model";
+import { isEmbeddedFont } from "../../forms/fonts";
+import { embeddedFontBytes } from "./embeddedFonts";
 
 export function pageGeometry(page: PDFPage): { box: PageBox; rotation: Rotation; display: { width: number; height: number } } {
   const crop = page.getCropBox();
@@ -12,20 +14,37 @@ export function pageGeometry(page: PDFPage): { box: PageBox; rotation: Rotation;
   return { box, rotation, display: { width: sideways ? crop.height : crop.width, height: sideways ? crop.width : crop.height } };
 }
 
-const FONT_MAP: Record<FontFamily, [StandardFonts, StandardFonts]> = {
-  helvetica: [StandardFonts.Helvetica, StandardFonts.HelveticaBold],
-  times: [StandardFonts.TimesRoman, StandardFonts.TimesRomanBold],
-  courier: [StandardFonts.Courier, StandardFonts.CourierBold],
+// [regular, bold, italic, bold italic]
+const FONT_MAP: Record<StandardFontFamily, [StandardFonts, StandardFonts, StandardFonts, StandardFonts]> = {
+  helvetica: [StandardFonts.Helvetica, StandardFonts.HelveticaBold, StandardFonts.HelveticaOblique, StandardFonts.HelveticaBoldOblique],
+  times: [StandardFonts.TimesRoman, StandardFonts.TimesRomanBold, StandardFonts.TimesRomanItalic, StandardFonts.TimesRomanBoldItalic],
+  courier: [StandardFonts.Courier, StandardFonts.CourierBold, StandardFonts.CourierOblique, StandardFonts.CourierBoldOblique],
 };
 
-/** Lazily embeds the standard fonts that are actually used. */
+/**
+ * Lazily embeds the fonts that are actually used. Standard fonts are referenced,
+ * not embedded; the bundled fonts are embedded as subsets (page text only).
+ */
 export function fontCache(doc: PDFDocument) {
   const cache = new Map<string, Promise<PDFFont>>();
-  return (family: FontFamily = "helvetica", bold = false): Promise<PDFFont> => {
-    const key = `${family}:${bold}`;
+  let fontkitReady = false;
+  return (family: FontFamily = "helvetica", bold = false, italic = false): Promise<PDFFont> => {
+    const key = `${family}:${bold}:${italic}`;
     let f = cache.get(key);
     if (!f) {
-      f = doc.embedFont(FONT_MAP[family][bold ? 1 : 0]);
+      if (isEmbeddedFont(family)) {
+        f = (async () => {
+          if (!fontkitReady) {
+            const { default: fontkit } = await import("@pdf-lib/fontkit");
+            doc.registerFontkit(fontkit);
+            fontkitReady = true;
+          }
+          return doc.embedFont(await embeddedFontBytes(family, bold, italic), { subset: true });
+        })();
+      } else {
+        const std = family in FONT_MAP ? (family as StandardFontFamily) : "helvetica";
+        f = doc.embedFont(FONT_MAP[std][(bold ? 1 : 0) + (italic ? 2 : 0)]!);
+      }
       cache.set(key, f);
     }
     return f;

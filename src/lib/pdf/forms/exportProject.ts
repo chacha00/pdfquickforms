@@ -25,6 +25,7 @@ import { PdfError, loadPdf } from "../engine";
 import { displayBoxToUserRect, displayToUser, widgetPlacement, type DisplayBox } from "../../coordinates/geometry";
 import { formatDate, isField, sanitizeFieldName, type El, type Project, type ProjectImage } from "../../forms/model";
 import { applyExistingValues, fieldType } from "./inspect";
+import { fieldFont, isEmbeddedFont } from "../../forms/fonts";
 import { assertEncodable, fontCache, hexColor, pageGeometry, wrapText } from "./shared";
 
 export interface ExportInput {
@@ -110,10 +111,14 @@ export async function exportProject(input: ExportInput, onProgress: (f: number) 
     const box: DisplayBox = { left: el.left, top: el.top, width: el.width, height: el.height };
     const userRect = displayBoxToUserRect(box, g.box, g.rotation);
     const rotate = degrees(g.rotation);
-    const f = await font(el.font ?? "helvetica", el.bold ?? false);
+    const pageText = el.type === "heading" || el.type === "paragraph";
+    // Fields are redrawn by the reader as people type, so they keep to the standard fonts.
+    const f = await font(pageText ? (el.font ?? "helvetica") : fieldFont(el.font), el.bold ?? false, el.italic ?? false);
     const size = Math.max(4, Math.min(96, el.fontSize ?? 11));
     const color = hexColor(el.color) ?? hexColor("#000000")!;
 
+    // Bundled fonts carry real metrics; the standard ones keep the long-standing 0.8.
+    const ascent = pageText && isEmbeddedFont(el.font) ? f.heightAtSize(size, { descender: false }) : ASCENT * size;
     const drawLines = (text: string, what: string, inset = 0) => {
       assertEncodable(f, text, what);
       const lines = wrapText(text, f, size, Math.max(1, el.width - inset * 2));
@@ -121,7 +126,7 @@ export async function exportProject(input: ExportInput, onProgress: (f: number) 
         if (!line) return;
         const w = f.widthOfTextAtSize(line, size);
         const dx = el.align === "center" ? (el.width - w) / 2 : el.align === "right" ? el.width - w - inset : inset;
-        const baseline = el.top + inset + ASCENT * size + i * size * LINE_HEIGHT;
+        const baseline = el.top + inset + ascent + i * size * LINE_HEIGHT;
         if (baseline > el.top + el.height + size * 0.3) return; // clip to box like the editor does
         const [x, y] = displayToUser(el.left + dx, baseline, g.box, g.rotation);
         page.drawText(line, { x, y, size, font: f, color, rotate });

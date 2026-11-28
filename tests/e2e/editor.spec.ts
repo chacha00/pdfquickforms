@@ -2,7 +2,7 @@ import { writeFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { PDFDocument } from "pdf-lib";
+import { PDFDict, PDFDocument, PDFName } from "pdf-lib";
 import { clickAt, clickDownload, downloadBytes, fixture, openBlank, openPdf, pdfjsWidgets, place, readFields, trackConsoleErrors } from "./helpers";
 
 let errors: string[] = [];
@@ -231,6 +231,37 @@ test("templates open in the editor and export many real fields", async ({ page }
   const fields = await readFields(await downloadBytes(await clickDownload(page)));
   expect(fields.length).toBeGreaterThan(15);
   expect(fields.map((f) => f.name)).toEqual(expect.arrayContaining(["Full name", "Email", "Budget range", "Preferred contact", "Client signature"]));
+});
+
+test("fonts and colors: choose a bundled font and a swatch color; export embeds it", async ({ page }) => {
+  await openBlank(page);
+  await place(page, "Heading", 1, 72, 50);
+  await page.keyboard.press("Control+A");
+  await page.keyboard.type("Welcome");
+  const font = page.getByLabel("Font", { exact: true });
+  await expect(font.locator("option")).toHaveCount(9);
+  await font.selectOption("lora");
+  await page.getByLabel("Italic").check();
+  await page.getByRole("button", { name: "Text color #b91c1c" }).click();
+  await expect(page.getByRole("button", { name: "Text color #b91c1c" })).toHaveAttribute("aria-pressed", "true");
+  const heading = page.getByLabel("Heading text");
+  await expect(heading).toHaveCSS("color", "rgb(185, 28, 28)");
+  await expect(heading).toHaveCSS("font-style", "italic");
+  expect(await heading.evaluate((n) => getComputedStyle(n).fontFamily)).toContain("PDFQ Lora");
+
+  // Fields only offer the standard fonts.
+  await place(page, "Text field", 1, 72, 140);
+  await expect(page.getByLabel("Font", { exact: true }).locator("option")).toHaveCount(3);
+  await page.getByLabel("Text color: hex code").fill("#15803d");
+  await page.getByLabel("Text color: hex code").press("Enter");
+  await expect(page.getByRole("button", { name: "Text color #15803d" })).toHaveAttribute("aria-pressed", "true");
+
+  const bytes = await downloadBytes(await clickDownload(page));
+  const doc = await PDFDocument.load(bytes);
+  expect(doc.getForm().getFields().length).toBe(1);
+  const fonts = doc.getPage(0).node.Resources()!.lookup(PDFName.of("Font"), PDFDict);
+  const names = fonts.keys().map((k) => String(fonts.lookup(k, PDFDict).get(PDFName.of("BaseFont"))));
+  expect(names.join(" ")).toMatch(/Lora-BoldItalic/); // headings are bold by default
 });
 
 test("every template exports without errors", async ({ page }) => {

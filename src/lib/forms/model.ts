@@ -10,7 +10,11 @@
 export type FieldType = "text" | "checkbox" | "radio" | "dropdown" | "listbox" | "date" | "email" | "phone" | "signature";
 export type LayoutType = "heading" | "paragraph" | "line" | "rect" | "image";
 export type ElementType = FieldType | LayoutType;
-export type FontFamily = "helvetica" | "times" | "courier";
+/** The three PDF standard fonts work everywhere, including inside fillable fields. */
+export type StandardFontFamily = "helvetica" | "times" | "courier";
+/** Embedded fonts (bundled with the app, embedded into the PDF) are used for page text: headings and paragraphs. */
+export type EmbeddedFontFamily = "roboto" | "open-sans" | "montserrat" | "lora" | "merriweather" | "dancing-script";
+export type FontFamily = StandardFontFamily | EmbeddedFontFamily;
 export type Align = "left" | "center" | "right";
 export type DateFormat = "mm/dd/yyyy" | "dd/mm/yyyy" | "yyyy-mm-dd";
 
@@ -77,6 +81,7 @@ export interface El {
   // ---- appearance (fields and layout)
   font?: FontFamily;
   bold?: boolean;
+  italic?: boolean;
   fontSize?: number;
   color?: string;
   background?: string | null;

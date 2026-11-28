@@ -16,6 +16,7 @@ import {
 } from "../../lib/forms/model";
 import { canRedo, canUndo, commit, initHistory, redo, replace, undo, type History } from "../../lib/forms/history";
 import { clampBox } from "../../lib/coordinates/geometry";
+import { fieldFont } from "../../lib/forms/fonts";
 import { runJob } from "../../lib/pdf/workerClient";
 import type { FieldValue, PdfInspection } from "../../lib/pdf/forms/inspect";
 import type { ExportSummary } from "../../lib/pdf/forms/exportProject";
@@ -52,6 +53,9 @@ export interface EditorState {
   savedAt: number | null;
   dirty: boolean;
 }
+
+/** Field types that show typed text and take font/color settings. */
+const TEXT_STYLED_FIELDS: El["type"][] = ["text", "email", "phone", "date", "dropdown", "listbox"];
 
 const emptyDoc: Doc = { pages: [], elements: [], existingValues: {} };
 
@@ -221,6 +225,26 @@ export function useEditor() {
           }),
         };
       }, coalesce ?? `el:${id}:${Object.keys(patch).join(",")}`);
+    },
+    [change],
+  );
+
+  /**
+   * Copy an element's font and text color (not size or bold) to every element of the
+   * same kind (fillable text fields, or headings and paragraphs). One undo step.
+   */
+  const applyTextStyle = useCallback(
+    (fromId: string): number => {
+      const src = stateRef.current.history.present.elements.find((e) => e.id === fromId);
+      if (!src) return 0;
+      const pageText = (e: El) => e.type === "heading" || e.type === "paragraph";
+      const sameKind = (e: El) => (pageText(src) ? pageText(e) : TEXT_STYLED_FIELDS.includes(e.type));
+      const targets = stateRef.current.history.present.elements.filter((e) => e.id !== fromId && sameKind(e));
+      if (targets.length === 0) return 0;
+      const ids = new Set(targets.map((e) => e.id));
+      const style = { font: pageText(src) ? src.font : fieldFont(src.font), color: src.color ?? "#000000" };
+      change((d) => ({ ...d, elements: d.elements.map((e) => (ids.has(e.id) ? { ...e, ...style } : e)) }));
+      return targets.length;
     },
     [change],
   );
@@ -432,6 +456,7 @@ export function useEditor() {
     start,
     addElement,
     updateEl,
+    applyTextStyle,
     renameGroup,
     selectRadio,
     removeEl,

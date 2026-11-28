@@ -1,0 +1,155 @@
+/* On-screen preview of the bundled PDF fonts: the same Latin WOFF files the export embeds. */
+@font-face {
+  font-family: "PDFQ Roboto";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../../node_modules/@fontsource/roboto/files/roboto-latin-400-normal.woff") format("woff");
+}
+@font-face {
+  font-family: "PDFQ Roboto";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../../node_modules/@fontsource/roboto/files/roboto-latin-400-italic.woff") format("woff");
+}
+@font-face {
+  font-family: "PDFQ Roboto";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../../node_modules/@fontsource/roboto/files/roboto-latin-700-normal.woff") format("woff");
+}
+@font-face {
+  font-family: "PDFQ Roboto";
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../../node_modules/@fontsource/roboto/files/roboto-latin-700-italic.woff") format("woff");
+}
+@font-face {
+  font-family: "PDFQ Open Sans";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../../node_modules/@fontsource/open-sans/files/open-sans-latin-400-normal.woff") format("woff");
+}
+@font-face {
+  font-family: "PDFQ Open Sans";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../../node_modules/@fontsource/open-sans/files/open-sans-latin-400-italic.woff") format("woff");
+}
+@font-face {
+  font-family: "PDFQ Open Sans";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../../node_modules/@fontsource/open-sans/files/open-sans-latin-700-normal.woff") format("woff");
+}
+@font-face {
+  font-family: "PDFQ Open Sans";
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../../node_modules/@fontsource/open-sans/files/open-sans-latin-700-italic.woff") format("woff");
+}
+@font-face {
+  font-family: "PDFQ Montserrat";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../../node_modules/@fontsource/montserrat/files/montserrat-latin-400-normal.woff") format("woff");
+}
+@font-face {
+  font-family: "PDFQ Montserrat";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../../node_modules/@fontsource/montserrat/files/montserrat-latin-400-italic.woff") format("woff");
+}
+@font-face {
+  font-family: "PDFQ Montserrat";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../../node_modules/@fontsource/montserrat/files/montserrat-latin-700-normal.woff") format("woff");
+}
+@font-face {
+  font-family: "PDFQ Montserrat";
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../../node_modules/@fontsource/montserrat/files/montserrat-latin-700-italic.woff") format("woff");
+}
+@font-face {
+  font-family: "PDFQ Lora";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../../node_modules/@fontsource/lora/files/lora-latin-400-normal.woff") format("woff");
+}
+@font-face {
+  font-family: "PDFQ Lora";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../../node_modules/@fontsource/lora/files/lora-latin-400-italic.woff") format("woff");
+}
+@font-face {
+  font-family: "PDFQ Lora";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../../node_modules/@fontsource/lora/files/lora-latin-700-normal.woff") format("woff");
+}
+@font-face {
+  font-family: "PDFQ Lora";
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../../node_modules/@fontsource/lora/files/lora-latin-700-italic.woff") format("woff");
+}
+@font-face {
+  font-family: "PDFQ Merriweather";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../../node_modules/@fontsource/merriweather/files/merriweather-latin-400-normal.woff") format("woff");
+}
+@font-face {
+  font-family: "PDFQ Merriweather";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../../node_modules/@fontsource/merriweather/files/merriweather-latin-400-italic.woff") format("woff");
+}
+@font-face {
+  font-family: "PDFQ Merriweather";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../../node_modules/@fontsource/merriweather/files/merriweather-latin-700-normal.woff") format("woff");
+}
+@font-face {
+  font-family: "PDFQ Merriweather";
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../../node_modules/@fontsource/merriweather/files/merriweather-latin-700-italic.woff") format("woff");
+}
+@font-face {
+  font-family: "PDFQ Dancing Script";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../../node_modules/@fontsource/dancing-script/files/dancing-script-latin-400-normal.woff") format("woff");
+}
+@font-face {
+  font-family: "PDFQ Dancing Script";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../../node_modules/@fontsource/dancing-script/files/dancing-script-latin-700-normal.woff") format("woff");
+}

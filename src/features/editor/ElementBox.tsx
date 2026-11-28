@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type PointerEvent as RPointerEvent } from "react";
 import { Move, Sparkles } from "lucide-react";
 import { FieldControl, CSS_FONT, type ControlKind } from "../../components/fields/FieldControl";
+import { fieldFont } from "../../lib/forms/fonts";
 import { TYPE_LABEL, isField, validateValue, type El } from "../../lib/forms/model";
 import { snapMove, snapResize, type Guides } from "../../lib/forms/snap";
 import type { DisplayBox } from "../../lib/coordinates/geometry";
@@ -136,7 +137,9 @@ export function ElementBox(p: Props) {
         }}
         scale={s}
         fontSize={el.fontSize}
-        font={el.font}
+        font={fieldFont(el.font)}
+        bold={el.bold}
+        italic={el.italic}
         color={el.color}
         background={el.background}
         border={el.border}
@@ -160,6 +163,7 @@ export function ElementBox(p: Props) {
       fontFamily: CSS_FONT[el.font ?? "helvetica"],
       fontSize: Math.max(5, (el.fontSize ?? 11) * s),
       fontWeight: el.bold ? 700 : 400,
+      fontStyle: el.italic ? "italic" : "normal",
       color: el.color ?? "#000",
       textAlign: el.align ?? "left",
       lineHeight: 1.2,

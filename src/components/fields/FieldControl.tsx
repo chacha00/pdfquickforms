@@ -2,11 +2,11 @@ import { Check } from "lucide-react";
 import type { CSSProperties } from "react";
 import { formatDate, parseDate, type DateFormat, type FontFamily } from "../../lib/forms/model";
 
-export const CSS_FONT: Record<FontFamily, string> = {
-  helvetica: "Helvetica, Arial, sans-serif", // Arial is metric-compatible with the PDF's Helvetica
-  times: '"Times New Roman", Times, serif',
-  courier: '"Courier New", Courier, monospace',
-};
+import { ALL_FONTS } from "../../lib/forms/fonts";
+import "../../styles/pdf-fonts.css";
+
+// Arial is metric-compatible with the PDF's Helvetica; the bundled fonts use the files the PDF embeds.
+export const CSS_FONT = Object.fromEntries(ALL_FONTS.map((f) => [f.id, f.css])) as Record<FontFamily, string>;
 
 export type ControlKind = "text" | "multiline" | "email" | "phone" | "date" | "checkbox" | "radio" | "dropdown" | "listbox" | "signature";
 export type ControlValue = string | boolean | string[];
@@ -20,6 +20,8 @@ export interface ControlProps {
   scale: number;
   fontSize?: number;
   font?: FontFamily;
+  bold?: boolean;
+  italic?: boolean;
   color?: string;
   background?: string | null;
   border?: string | null;
@@ -50,6 +52,8 @@ export function FieldControl(p: ControlProps) {
   const style: CSSProperties = {
     fontSize: Math.max(6, fontSize),
     fontFamily: CSS_FONT[p.font ?? "helvetica"],
+    fontWeight: p.bold ? 700 : undefined,
+    fontStyle: p.italic ? "italic" : undefined,
     color: p.color ?? "#000",
     background: p.background ?? "transparent",
     border: p.border ? `${Math.max(1, (p.borderWidth ?? 1) * s)}px solid ${p.border}` : "1px dashed rgb(148 163 184 / 0.6)",
