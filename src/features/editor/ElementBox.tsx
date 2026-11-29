@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, type PointerEvent as RPointerEvent 
 import { Move, Sparkles } from "lucide-react";
 import { FieldControl, CSS_FONT, type ControlKind } from "../../components/fields/FieldControl";
 import { fieldFont } from "../../lib/forms/fonts";
+import { HIGHLIGHT_OPACITY } from "../../lib/forms/highlight";
 import { TYPE_LABEL, isField, validateValue, type El } from "../../lib/forms/model";
 import { snapMove, snapResize, type Guides } from "../../lib/forms/snap";
 import type { DisplayBox } from "../../lib/coordinates/geometry";
@@ -192,12 +193,14 @@ export function ElementBox(p: Props) {
     content = <div className="h-full w-full" style={{ background: el.background ?? "transparent", border: el.border ? `${Math.max(1, (el.borderWidth ?? 1) * s)}px solid ${el.border}` : "1px dashed #cbd5e1" }} />;
   } else if (el.type === "whiteout") {
     content = <div className="h-full w-full" style={{ background: el.background ?? "#ffffff", outline: design ? "1px dashed #94a3b8" : undefined }} />;
+  } else if (el.type === "highlight") {
+    content = <div className="h-full w-full" style={{ background: el.background ?? "#ffe500", opacity: HIGHLIGHT_OPACITY, mixBlendMode: "multiply" }} />;
   } else if (el.type === "image") {
     content = el.imageId && p.images[el.imageId] ? <ImagePreview img={p.images[el.imageId]!} /> : <div className="flex h-full w-full items-center justify-center border border-dashed border-slate-400 bg-slate-50 text-xs text-muted-strong">Choose an image</div>;
   }
 
   const suggested = el.origin === "suggested";
-  const focusableDecor = design && (el.type === "line" || el.type === "rect" || el.type === "whiteout" || el.type === "image" || el.type === "signature");
+  const focusableDecor = design && (el.type === "line" || el.type === "rect" || el.type === "whiteout" || el.type === "highlight" || el.type === "image" || el.type === "signature");
 
   return (
     <div

@@ -5,6 +5,7 @@ import { FieldControl } from "../../components/fields/FieldControl";
 import { TYPE_LABEL, createElement, type El, type ElementType, type PageModel } from "../../lib/forms/model";
 import { pageTextLines, type TextLine } from "./pageText";
 import { coverColor, dragBox, edgePoints, sampleImage } from "./erase";
+import { HIGHLIGHT_OPACITY } from "../../lib/forms/highlight";
 import type { Guides } from "../../lib/forms/snap";
 import type { ExistingField, FieldValue } from "../../lib/pdf/forms/inspect";
 import { ElementBox } from "./ElementBox";
@@ -66,6 +67,8 @@ export function PageFrame({
     };
   }, [editingText, pdf, page]);
   const erasing = design && tool === "erase";
+  /** Eraser and Highlight both work by dragging a box over the page. */
+  const dragTool = erasing || (design && tool === "highlight");
   const frameRef = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const whiteouts = els.filter((e) => e.type === "whiteout");
@@ -110,6 +113,15 @@ export function PageFrame({
     api.set({ tool: "erase" }); // keep erasing until the person picks another tool
   }
 
+  /** Finish a Highlight drag: a see-through band in the chosen color. */
+  function finishHighlight(d: { x0: number; y0: number; x1: number; y1: number }) {
+    const box = dragBox({ x: d.x0, y: d.y0 }, { x: d.x1, y: d.y1 });
+    if (box.width < 2 || box.height < 2) return;
+    const band = { ...createElement("highlight", page.id, { x: 0, y: 0 }, { elements: [] }), ...box, background: s.highlightColor };
+    api.addElements([band], band.id);
+    api.set({ tool: "highlight" }); // keep highlighting until the person picks another tool
+  }
+
   function place(type: ElementType, clientX: number, clientY: number, rect: DOMRect) {
     const el = api.addElement(type, page.id, { x: (clientX - rect.left) / scale, y: (clientY - rect.top) / scale });
     if (el) onPlaced(el);
@@ -121,17 +133,17 @@ export function PageFrame({
         <PageBackground doc={page.kind === "pdf" ? pdf : null} index={page.kind === "pdf" ? page.index : null} width={w} height={h} />
         <div
           data-testid={`page-surface-${index + 1}`}
-          className={`absolute inset-0 ${design && tool !== "select" && tool !== "edit-text" ? "cursor-crosshair" : ""} ${erasing ? "touch-none" : ""}`}
+          className={`absolute inset-0 ${design && tool !== "select" && tool !== "edit-text" ? "cursor-crosshair" : ""} ${dragTool ? "touch-none" : ""}`}
           onPointerDown={(e) => {
             if (e.target !== e.currentTarget || !design) return;
             if (tool === "select") return api.set({ selectedId: null });
-            if (tool === "edit-text" || tool === "erase") return;
+            if (tool === "edit-text" || tool === "erase" || dragTool) return;
             e.preventDefault(); // keep focus on the field we're about to create
             place(tool, e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
           }}
           onPointerDownCapture={(e) => {
-            // While erasing, a drag can start anywhere, even on top of a box already placed.
-            if (erasing && e.button === 0) {
+            // While erasing or highlighting, a drag can start anywhere, even on top of a box already placed.
+            if (dragTool && e.button === 0) {
               e.preventDefault();
               e.stopPropagation();
               e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -148,7 +160,9 @@ export function PageFrame({
             if (!drag) return;
             const p = toPage(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
             setDrag(null);
-            finishErase({ ...drag, x1: p.x, y1: p.y });
+            const done = { ...drag, x1: p.x, y1: p.y };
+            if (tool === "highlight") finishHighlight(done);
+            else finishErase(done);
           }}
           onPointerCancel={() => setDrag(null)}
           onDragOver={(e) => {
@@ -240,11 +254,19 @@ export function PageFrame({
           {drag && (() => {
             const b = dragBox({ x: drag.x0, y: drag.y0 }, { x: drag.x1, y: drag.y1 });
             return (
-              <div
-                data-testid="erase-preview"
-                className="pointer-events-none absolute border-2 border-dashed border-rose-500 bg-white/80"
-                style={{ left: b.left * scale, top: b.top * scale, width: b.width * scale, height: b.height * scale, zIndex: 30 }}
-              />
+              tool === "highlight" ? (
+                <div
+                  data-testid="highlight-preview"
+                  className="pointer-events-none absolute"
+                  style={{ left: b.left * scale, top: b.top * scale, width: b.width * scale, height: b.height * scale, zIndex: 30, background: s.highlightColor, opacity: HIGHLIGHT_OPACITY, mixBlendMode: "multiply" }}
+                />
+              ) : (
+                <div
+                  data-testid="erase-preview"
+                  className="pointer-events-none absolute border-2 border-dashed border-rose-500 bg-white/80"
+                  style={{ left: b.left * scale, top: b.top * scale, width: b.width * scale, height: b.height * scale, zIndex: 30 }}
+                />
+              )
             );
           })()}
           {guides?.x.map((x, i) => <div key={`gx${i}`} className="pointer-events-none absolute top-0 h-full w-px bg-fuchsia-500" style={{ left: x * scale }} />)}
@@ -259,6 +281,8 @@ export function PageFrame({
               : ""
             : tool === "erase"
               ? `Page ${index + 1}: drag over anything on the page to erase it.`
+              : tool === "highlight"
+                ? `Page ${index + 1}: drag over the words you want to highlight.`
               : `Click on page ${index + 1} to place the ${TYPE_LABEL[tool].toLowerCase()}.`}
         </p>
       )}

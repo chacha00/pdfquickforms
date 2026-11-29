@@ -38,6 +38,7 @@ import {
   type LucideIcon,
   Type,
   Eraser,
+  Highlighter,
   RectangleHorizontal,
 } from "lucide-react";
 import { Logo } from "../../components/layout/Logo";
@@ -60,6 +61,7 @@ import { runDetection } from "./detectRunner";
 import { pickImage } from "./pickImage";
 import { useEditor, type Tool, type Zoom } from "./useEditor";
 import { BrandPanel } from "./BrandPanel";
+import { HIGHLIGHT_COLORS, saveHighlightColor } from "../../lib/forms/highlight";
 
 const FIELD_TOOLS: [ElementType, LucideIcon][] = [
   ["text", TextCursorInput],
@@ -78,13 +80,14 @@ const LAYOUT_TOOLS: [ElementType, LucideIcon][] = [
   ["image", ImageIcon],
   ["line", Minus],
   ["rect", Square],
+  ["highlight", Highlighter],
 ];
 const EXISTING_TEXT_TOOLS: [Tool, LucideIcon][] = [
   ["edit-text", Type],
   ["erase", Eraser],
   ["whiteout", RectangleHorizontal],
 ];
-const PICK_TOOLS = new Set<Tool>(["edit-text", "erase"]);
+const PICK_TOOLS = new Set<Tool>(["edit-text", "erase", "highlight"]);
 const toolLabel = (t: Tool) => (t === "edit-text" ? "Edit text" : t === "erase" ? "Eraser" : t === "select" ? "Select" : TYPE_LABEL[t]);
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const PT_TO_PX = 96 / 72;
@@ -330,6 +333,7 @@ export function Editor({ startWith }: { startWith: StartRequest }) {
         <>
           <ToolGroup title="Form fields" tools={FIELD_TOOLS} api={api} />
           <ToolGroup title="Layout" tools={LAYOUT_TOOLS} api={api} />
+          {s.tool === "highlight" && <HighlightColors api={api} />}
           {s.source && (
             <div>
               <ToolGroup title="Change existing text" tools={EXISTING_TEXT_TOOLS} api={api} />
@@ -341,7 +345,7 @@ export function Editor({ startWith }: { startWith: StartRequest }) {
               </p>
             </div>
           )}
-          <p className="text-xs text-muted-strong">Click a tool, then click the page. Or drag a tool onto the page.</p>
+          <p className="text-xs text-muted-strong">Click a tool, then click the page. Or drag a tool onto the page. <strong>Highlight:</strong> pick a color, then drag over the words.</p>
           <BrandPanel api={api} />
         </>
       ) : (
@@ -687,6 +691,40 @@ function ToolGroup({ title, tools, api }: { title: string; tools: [Tool, LucideI
         ))}
       </div>
     </section>
+  );
+}
+
+/** Color choices for the Highlight tool. The pick is remembered for next time. */
+function HighlightColors({ api }: { api: ReturnType<typeof useEditor> }) {
+  const current = api.s.highlightColor;
+  const pick = (hex: string) => {
+    api.set({ highlightColor: hex });
+    saveHighlightColor(hex);
+  };
+  return (
+    <div role="group" aria-labelledby="hl-colors" data-testid="highlight-colors" className="rounded-lg border border-line p-2">
+      <p id="hl-colors" className="mb-1.5 text-xs font-semibold text-ink">
+        Highlight color
+      </p>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {HIGHLIGHT_COLORS.map((c) => (
+          <button
+            key={c.hex}
+            type="button"
+            aria-label={c.name}
+            aria-pressed={current === c.hex}
+            title={c.name}
+            onClick={() => pick(c.hex)}
+            className={`h-7 w-7 rounded-full border ${current === c.hex ? "border-primary ring-2 ring-primary ring-offset-1" : "border-line"}`}
+            style={{ background: c.hex }}
+          />
+        ))}
+        <label className="ml-1 inline-flex items-center gap-1 text-xs text-muted-strong" title="Pick any color">
+          <input type="color" aria-label="Custom highlight color" value={current} onChange={(e) => pick(e.target.value)} className="h-7 w-8 cursor-pointer rounded border border-line" />
+          Custom
+        </label>
+      </div>
+    </div>
   );
 }
 

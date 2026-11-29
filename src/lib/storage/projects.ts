@@ -80,7 +80,7 @@ export async function listProjects(): Promise<ProjectSummary[]> {
       name: p.name,
       updatedAt: p.updatedAt,
       pages: p.project.pages.length,
-      fields: p.project.elements.filter((e) => !["heading", "paragraph", "line", "rect", "image", "whiteout"].includes(e.type)).length,
+      fields: p.project.elements.filter((e) => !["heading", "paragraph", "line", "rect", "image", "whiteout", "highlight"].includes(e.type)).length,
     }))
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }

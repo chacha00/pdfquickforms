@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from "react";
+import { loadHighlightColor } from "../../lib/forms/highlight";
 import {
   PAGE_SIZES,
   createElement,
@@ -48,6 +49,8 @@ export interface EditorState {
   history: History<Doc>;
   selectedId: string | null;
   tool: Tool;
+  /** Color the Highlight tool draws with (remembered in this browser). */
+  highlightColor: string;
   mode: Mode;
   zoom: Zoom;
   grid: boolean;
@@ -78,6 +81,7 @@ export function useEditor() {
     history: initHistory(emptyDoc),
     selectedId: null,
     tool: "select",
+    highlightColor: loadHighlightColor(),
     mode: "design",
     zoom: "fit-width",
     grid: false,

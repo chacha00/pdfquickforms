@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   PDFCheckBox,
+  PDFDict,
   PDFDocument,
   PDFDropdown,
   PDFName,
@@ -286,6 +287,25 @@ describe("export errors", () => {
       images: { s: { kind: "png", bytes: PNG_1x1, width: 1, height: 1 }, j: { kind: "jpeg", bytes: JPEG_2x1, width: 2, height: 1 } },
     });
     expect((await PDFDocument.load(bytes)).getForm().getField("Sig")).toBeInstanceOf(PDFSignature);
+  });
+});
+
+describe("exportProject: highlights", () => {
+  it("draws each highlight in its own color, see-through, without adding a field", async () => {
+    const elements = [
+      el("paragraph", { value: "Read this part carefully.", top: 100, width: 300 }),
+      el("highlight", { top: 98, height: 16, width: 150, background: "#ffe500" }),
+      el("highlight", { top: 130, height: 16, width: 120, background: "#38bdf8" }),
+    ];
+    const { bytes, summary } = await exportProject({ source: null, project: project([blankPage("p1")], elements), images: {} });
+    expect(summary.fields).toHaveLength(0);
+    const doc = await PDFDocument.load(bytes);
+    const pg = doc.getPages()[0]!;
+    const gs = pg.node.Resources()?.lookup(PDFName.of("ExtGState"), PDFDict);
+    const states = (gs?.keys() ?? []).map((k) => gs!.lookup(k, PDFDict));
+    expect(states.some((d) => String(d.get(PDFName.of("BM"))) === "/Multiply" && Number(String(d.get(PDFName.of("ca")))) === 0.5)).toBe(true);
+    // Text under a highlight is still real text.
+    expect((await pdfjsAnnotations(bytes)).text.join(" ")).toContain("Read this part carefully.");
   });
 });
 

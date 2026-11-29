@@ -5,6 +5,7 @@ import { Modal } from "../../components/ui/Modal";
 import { TYPE_LABEL, isField, sanitizeFieldName, usedNames, type DateFormat, type El, type FontFamily } from "../../lib/forms/model";
 import { COLOR_SWATCHES, EMBEDDED_FONTS, STANDARD_FONTS, fieldFont, fontInfo } from "../../lib/forms/fonts";
 import { SignaturePad } from "./SignaturePad";
+import { HIGHLIGHT_COLORS, saveHighlightColor } from "../../lib/forms/highlight";
 import { pickImage } from "./pickImage";
 import type { EditorApi } from "./useEditor";
 
@@ -31,7 +32,7 @@ function Toggle({ label, checked, onChange, disabled }: { label: string; checked
   );
 }
 
-function ColorRow({ label, value, onChange, allowNone }: { label: string; value: string | null | undefined; onChange: (v: string | null) => void; allowNone?: boolean }) {
+function ColorRow({ label, value, onChange, allowNone, swatches = COLOR_SWATCHES }: { label: string; value: string | null | undefined; onChange: (v: string | null) => void; allowNone?: boolean; swatches?: readonly string[] }) {
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
   const current = value ? value.toLowerCase() : null;
@@ -55,7 +56,7 @@ function ColorRow({ label, value, onChange, allowNone }: { label: string; value:
         )}
       </div>
       <div className="flex flex-wrap items-center gap-1">
-        {COLOR_SWATCHES.map((c) => (
+        {swatches.map((c) => (
           <button
             key={c}
             type="button"
@@ -366,7 +367,19 @@ export function PropertiesPanel({ api, el }: { api: EditorApi; el: El }) {
         )}
         {el.type !== "line" && el.type !== "image" && el.type !== "signature" && (
           <>
-            {el.type === "whiteout" ? (
+            {el.type === "highlight" ? (
+              <ColorRow
+                label="Highlight color"
+                value={el.background ?? "#ffe500"}
+                swatches={HIGHLIGHT_COLORS.map((c) => c.hex)}
+                onChange={(v) => {
+                  if (!v) return;
+                  u({ background: v });
+                  api.set({ highlightColor: v }); // the next highlight uses it too
+                  saveHighlightColor(v);
+                }}
+              />
+            ) : el.type === "whiteout" ? (
               <>
                 <ColorRow label="Cover color" value={el.background ?? "#ffffff"} onChange={(v) => u({ background: v ?? "#ffffff" })} />
                 <p className="text-xs text-muted-strong">Match this to the page if it isn't white. The words underneath are hidden on the page but still inside the file.</p>
@@ -374,7 +387,7 @@ export function PropertiesPanel({ api, el }: { api: EditorApi; el: El }) {
             ) : (
               <ColorRow label="Background" value={el.background} allowNone onChange={(v) => u({ background: v })} />
             )}
-            <ColorRow label="Border" value={el.border} allowNone onChange={(v) => u({ border: v, borderWidth: v ? (el.borderWidth || 1) : 0 })} />
+            {el.type !== "highlight" && <ColorRow label="Border" value={el.border} allowNone onChange={(v) => u({ border: v, borderWidth: v ? (el.borderWidth || 1) : 0 })} />}
           </>
         )}
         {(el.border || el.type === "line") && (

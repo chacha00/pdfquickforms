@@ -10,6 +10,7 @@
  * - The result is re-opened and checked before it is returned.
  */
 import {
+  BlendMode,
   PDFDocument,
   PDFHexString,
   PDFName,
@@ -26,6 +27,7 @@ import { displayBoxToUserRect, displayToUser, widgetPlacement, type DisplayBox }
 import { formatDate, isField, sanitizeFieldName, type El, type Project, type ProjectImage } from "../../forms/model";
 import { applyExistingValues, fieldType } from "./inspect";
 import { fieldFont, isEmbeddedFont } from "../../forms/fonts";
+import { HIGHLIGHT_OPACITY } from "../../forms/highlight";
 import { assertEncodable, fontCache, hexColor, pageGeometry, wrapText } from "./shared";
 
 export interface ExportInput {
@@ -180,6 +182,11 @@ export async function exportProject(input: ExportInput, onProgress: (f: number) 
       case "rect": {
         const bc = hexColor(el.border);
         page.drawRectangle({ ...userRect, color: hexColor(el.background), borderColor: bc, borderWidth: bc ? (el.borderWidth ?? 1) : 0 });
+        break;
+      }
+      case "highlight": {
+        // Multiply keeps the words underneath dark, like a real highlighter.
+        page.drawRectangle({ ...userRect, color: hexColor(el.background ?? "#ffe500"), opacity: HIGHLIGHT_OPACITY, blendMode: BlendMode.Multiply, borderWidth: 0 });
         break;
       }
       case "image": {

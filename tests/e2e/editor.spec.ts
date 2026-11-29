@@ -332,6 +332,48 @@ test("eraser: drag over words to erase them; stays on for the next drag; undo br
   expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1);
 });
 
+test("highlight: pick a color, drag over words; the color is remembered and can be changed later", async ({ page }) => {
+  await openPdf(page, "paper-form.pdf");
+  const tool = page.getByRole("button", { name: "Highlight", exact: true });
+  await tool.click();
+  const colors = page.getByTestId("highlight-colors");
+  await expect(colors.getByRole("button", { name: "Yellow" })).toHaveAttribute("aria-pressed", "true");
+  await colors.getByRole("button", { name: "Green" }).click();
+  await expect(colors.getByRole("button", { name: "Green" })).toHaveAttribute("aria-pressed", "true");
+
+  await dragOn(page, 1, 66, 168, 115, 189);
+  const first = page.locator('[data-testid="form-element"][data-type="highlight"]');
+  await expect(first).toHaveCount(1);
+  await expect(tool).toHaveAttribute("aria-pressed", "true"); // still highlighting
+  await expect(page.getByLabel("Highlight color: hex code")).toHaveValue("#4ade80");
+
+  await colors.getByRole("button", { name: "Pink" }).click();
+  await dragOn(page, 1, 66, 792 - 550 - 12, 220, 792 - 550 + 5);
+  await expect(first).toHaveCount(2);
+  await expect(page.getByLabel("Highlight color: hex code")).toHaveValue("#f472b6");
+  // Change the selected highlight's color afterwards.
+  await page.getByRole("button", { name: "Highlight color #fb923c" }).click();
+  await expect(page.getByLabel("Highlight color: hex code")).toHaveValue("#fb923c");
+
+  // The last color picked is remembered next time.
+  await page.goto("/");
+  await openPdf(page, "paper-form.pdf");
+  await page.getByRole("button", { name: "Highlight", exact: true }).click();
+  await expect(page.getByTestId("highlight-colors").getByRole("button", { name: "Orange" })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("highlights are in the downloaded PDF, see-through", async ({ page }) => {
+  await openPdf(page, "paper-form.pdf");
+  await page.getByRole("button", { name: "Highlight", exact: true }).click();
+  await page.getByTestId("highlight-colors").getByRole("button", { name: "Blue" }).click();
+  await dragOn(page, 1, 66, 168, 115, 189);
+  const bytes = await downloadBytes(await clickDownload(page));
+  const doc = await PDFDocument.load(bytes);
+  const gs = doc.getPages()[0]!.node.Resources()?.lookup(PDFName.of("ExtGState"), PDFDict);
+  const modes = (gs?.keys() ?? []).map((k) => String(gs!.lookup(k, PDFDict).get(PDFName.of("BM"))));
+  expect(modes).toContain("/Multiply");
+});
+
 test("every template exports without errors", async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto("/free-pdf-templates");
