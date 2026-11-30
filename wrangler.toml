@@ -14,7 +14,7 @@ migrations_dir = "migrations"
 # Non-secret settings. Secrets (STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, LICENSE_SECRET,
 # RESEND_API_KEY) go in the Cloudflare dashboard or `wrangler pages secret put` — never here.
 [vars]
-PAYMENTS_ENABLED = "false"
+PAYMENTS_ENABLED = "true"
 # Stripe as merchant of record (tax, fraud, disputes). Requires accepting Managed Payments terms in the Dashboard.
 STRIPE_MANAGED_PAYMENTS = "true"
 PUBLIC_ORIGIN = "https://pdfquickforms.com"
