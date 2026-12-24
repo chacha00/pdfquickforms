@@ -1,5 +1,6 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import type { StandardFontFamily } from "../../lib/forms/model";
+import type { PageModel, StandardFontFamily } from "../../lib/forms/model";
+import { boxesOverlap, pageView, viewOrigin } from "../../lib/forms/pageView";
 
 /** One line of existing text on an uploaded page, in display space (points, top-left origin). */
 export interface TextLine {
@@ -57,11 +58,21 @@ export function groupLines(runs: Run[]): TextLine[] {
   return out.map(({ end: _end, ...l }) => ({ ...l, text: l.text.replace(/\s+/g, " ").trim() })).filter((l) => l.text && l.width > 0.5);
 }
 
-/** Lines of horizontal text on one page of the uploaded PDF (page index is 0-based). */
-export async function pageTextLines(doc: PDFDocumentProxy, index: number): Promise<TextLine[]> {
+/** Lines of a page as it's shown now (cropped or turned): moved to match, hidden ones left out. */
+export async function visibleTextLines(doc: PDFDocumentProxy, page: PageModel): Promise<TextLine[]> {
+  if (page.kind !== "pdf") return [];
+  const lines = await pageTextLines(doc, page.index, pageView(page).turn);
+  const o = viewOrigin(page);
+  return lines
+    .map((l) => ({ ...l, left: l.left - o.x, baseline: l.baseline - o.y }))
+    .filter((l) => boxesOverlap({ left: l.left, top: l.baseline - l.size, width: l.width, height: l.size }, { left: 0, top: 0, width: page.width, height: page.height }));
+}
+
+/** Lines of horizontal text on one page of the uploaded PDF (page index is 0-based), after turning it by `turn`. */
+export async function pageTextLines(doc: PDFDocumentProxy, index: number, turn = 0): Promise<TextLine[]> {
   const { Util } = await import("pdfjs-dist");
   const page = await doc.getPage(index + 1);
-  const vp = page.getViewport({ scale: 1 });
+  const vp = page.getViewport({ scale: 1, rotation: (page.rotate + turn) % 360 });
   const content = await page.getTextContent();
   const runs: Run[] = [];
   for (const item of content.items) {

@@ -3,7 +3,10 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { PageBackground } from "../../components/canvas/PageBackground";
 import { FieldControl } from "../../components/fields/FieldControl";
 import { TYPE_LABEL, createElement, type El, type ElementType, type PageModel } from "../../lib/forms/model";
-import { pageTextLines, type TextLine } from "./pageText";
+import { visibleTextLines, type TextLine } from "./pageText";
+import { inkFromStroke, svgPath, type Pt } from "../../lib/forms/ink";
+import { pageNumberAnchor, pageNumberText } from "../../lib/forms/pageNumbers";
+import { boxesOverlap, fromView, pageView, toView } from "../../lib/forms/pageView";
 import { coverColor, dragBox, edgePoints, sampleImage } from "./erase";
 import { HIGHLIGHT_OPACITY } from "../../lib/forms/highlight";
 import type { Guides } from "../../lib/forms/snap";
@@ -13,12 +16,12 @@ import type { EditorApi, Tool } from "./useEditor";
 
 export const TOOL_MIME = "application/x-pdfquick-tool";
 
-const lineCache = new WeakMap<PDFDocumentProxy, Map<number, Promise<TextLine[]>>>();
-function cachedLines(pdf: PDFDocumentProxy, index: number): Promise<TextLine[]> {
+const lineCache = new WeakMap<PDFDocumentProxy, WeakMap<PageModel, Promise<TextLine[]>>>();
+function cachedLines(pdf: PDFDocumentProxy, page: PageModel): Promise<TextLine[]> {
   let m = lineCache.get(pdf);
-  if (!m) lineCache.set(pdf, (m = new Map()));
-  let p = m.get(index);
-  if (!p) m.set(index, (p = pageTextLines(pdf, index).catch(() => [])));
+  if (!m) lineCache.set(pdf, (m = new WeakMap()));
+  let p = m.get(page);
+  if (!p) m.set(page, (p = visibleTextLines(pdf, page).catch(() => [])));
   return p;
 }
 
@@ -37,6 +40,7 @@ export function PageFrame({
   focusId,
   onFocused,
   onPlaced,
+  onCropArea,
 }: {
   api: EditorApi;
   page: PageModel;
@@ -48,6 +52,8 @@ export function PageFrame({
   focusId: string | null;
   onFocused: () => void;
   onPlaced: (el: El) => void;
+  /** The Crop tool was dragged over this part of the page. */
+  onCropArea: (index: number, area: { left: number; top: number; width: number; height: number }) => void;
 }) {
   const { s, doc } = api;
   const [guides, setGuides] = useState<Guides | null>(null);
@@ -61,14 +67,19 @@ export function PageFrame({
   useEffect(() => {
     if (!editingText || page.kind !== "pdf" || !pdf) return;
     let live = true;
-    void cachedLines(pdf, page.index).then((l) => live && setLines(l));
+    void cachedLines(pdf, page).then((l) => live && setLines(l));
     return () => {
       live = false;
     };
   }, [editingText, pdf, page]);
   const erasing = design && tool === "erase";
-  /** Eraser and Highlight both work by dragging a box over the page. */
-  const dragTool = erasing || (design && tool === "highlight");
+  /** Eraser, Highlight, Crop and Draw all work by dragging over the page. */
+  const dragTool = erasing || (design && (tool === "highlight" || tool === "crop" || tool === "ink"));
+  const [stroke, setStroke] = useState<Pt[] | null>(null);
+  const view = pageView(page);
+  const numbering = doc.pageNumbers;
+  const numberText = numbering ? pageNumberText(numbering, index, total) : null;
+  const number = numbering && numberText ? { ...numbering, ...pageNumberAnchor(numbering, page), text: numberText } : null;
   const frameRef = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const whiteouts = els.filter((e) => e.type === "whiteout");
@@ -107,7 +118,16 @@ export function PageFrame({
     const box = dragBox({ x: d.x0, y: d.y0 }, { x: d.x1, y: d.y1 });
     if (box.width < 2 || box.height < 2) return;
     const img = page.kind === "pdf" ? (frameRef.current?.querySelector("img") ?? null) : null;
-    const background = coverColor(sampleImage(img, edgePoints(box, page.width, page.height), page.width));
+    const background = coverColor(
+      sampleImage(
+        img,
+        edgePoints(box, page.width, page.height).map((p) => {
+          const b = fromView(page, { left: p.x, top: p.y, width: 0, height: 0 });
+          return { x: b.left, y: b.top };
+        }),
+        view.base.width,
+      ),
+    );
     const cover = { ...createElement("whiteout", page.id, { x: 0, y: 0 }, { elements: [] }), ...box, background };
     api.addElements([cover], cover.id);
     api.set({ tool: "erase" }); // keep erasing until the person picks another tool
@@ -122,6 +142,18 @@ export function PageFrame({
     api.set({ tool: "highlight" }); // keep highlighting until the person picks another tool
   }
 
+  function finishStroke(pts: Pt[]) {
+    const line = inkFromStroke(pts, s.inkWidth, page);
+    const el = { ...createElement("ink", page.id, { x: 0, y: 0 }, { elements: [] }), ...line, color: s.inkColor, borderWidth: s.inkWidth };
+    api.addElements([el], el.id);
+    api.set({ tool: "ink", selectedId: null }); // keep drawing until the person picks another tool
+  }
+
+  function placeText(x: number, y: number) {
+    const el = api.addElement("paragraph", page.id, { x, y }, { value: "", width: 220, height: 18, top: y - 9, fontSize: 12 });
+    if (el) onPlaced(el);
+  }
+
   function place(type: ElementType, clientX: number, clientY: number, rect: DOMRect) {
     const el = api.addElement(type, page.id, { x: (clientX - rect.left) / scale, y: (clientY - rect.top) / scale });
     if (el) onPlaced(el);
@@ -130,15 +162,34 @@ export function PageFrame({
   return (
     <section aria-label={`Page ${index + 1} of ${total}`} className="mx-auto" style={{ width: w }} data-page-index={index}>
       <div ref={frameRef} className="relative bg-white shadow-lift ring-1 ring-slate-300" style={{ width: w, height: h }}>
-        <PageBackground doc={page.kind === "pdf" ? pdf : null} index={page.kind === "pdf" ? page.index : null} width={w} height={h} />
+        {view.changed ? (
+          <div className="absolute inset-0 overflow-hidden">
+            <div
+              className="absolute left-0 top-0 origin-top-left"
+              style={{
+                width: view.base.width * scale,
+                height: view.base.height * scale,
+                transform: `translate(${view.turn === 90 || view.turn === 180 ? w : 0}px, ${view.turn === 180 || view.turn === 270 ? h : 0}px) rotate(${view.turn}deg) translate(${-view.crop.left * scale}px, ${-view.crop.top * scale}px)`,
+              }}
+            >
+              <PageBackground doc={pdf} index={page.kind === "pdf" ? page.index : null} width={view.base.width * scale} height={view.base.height * scale} />
+            </div>
+          </div>
+        ) : (
+          <PageBackground doc={page.kind === "pdf" ? pdf : null} index={page.kind === "pdf" ? page.index : null} width={w} height={h} />
+        )}
         <div
           data-testid={`page-surface-${index + 1}`}
           className={`absolute inset-0 ${design && tool !== "select" && tool !== "edit-text" ? "cursor-crosshair" : ""} ${dragTool ? "touch-none" : ""}`}
           onPointerDown={(e) => {
             if (e.target !== e.currentTarget || !design) return;
             if (tool === "select") return api.set({ selectedId: null });
-            if (tool === "edit-text" || tool === "erase" || dragTool) return;
+            if (tool === "edit-text" || tool === "erase" || tool === "crop" || dragTool) return;
             e.preventDefault(); // keep focus on the field we're about to create
+            if (tool === "add-text") {
+              const p = toPage(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
+              return placeText(p.x, p.y);
+            }
             place(tool, e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
           }}
           onPointerDownCapture={(e) => {
@@ -148,23 +199,45 @@ export function PageFrame({
               e.stopPropagation();
               e.currentTarget.setPointerCapture?.(e.pointerId);
               const p = toPage(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
-              setDrag({ x0: p.x, y0: p.y, x1: p.x, y1: p.y });
+              if (tool === "ink") setStroke([[p.x, p.y]]);
+              else setDrag({ x0: p.x, y0: p.y, x1: p.x, y1: p.y });
             }
           }}
           onPointerMove={(e) => {
+            if (stroke) {
+              const rect = e.currentTarget.getBoundingClientRect();
+              // Fast strokes: use every point the pointer passed through, not just the last one.
+              const moves = e.nativeEvent.getCoalescedEvents?.() ?? [];
+              const pts = (moves.length ? moves : [e.nativeEvent]).map((m): Pt => {
+                const p = toPage(m.clientX, m.clientY, rect);
+                return [p.x, p.y];
+              });
+              return setStroke((old) => old && [...old, ...pts]);
+            }
             if (!drag) return;
             const p = toPage(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
             setDrag({ ...drag, x1: p.x, y1: p.y });
           }}
           onPointerUp={(e) => {
+            if (stroke) {
+              setStroke(null);
+              return finishStroke(stroke);
+            }
             if (!drag) return;
             const p = toPage(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
             setDrag(null);
             const done = { ...drag, x1: p.x, y1: p.y };
             if (tool === "highlight") finishHighlight(done);
+            else if (tool === "crop") {
+              const area = dragBox({ x: done.x0, y: done.y0 }, { x: done.x1, y: done.y1 });
+              if (area.width >= 5 && area.height >= 5) onCropArea(index, area);
+            }
             else finishErase(done);
           }}
-          onPointerCancel={() => setDrag(null)}
+          onPointerCancel={() => {
+            setDrag(null);
+            setStroke(null);
+          }}
           onDragOver={(e) => {
             if (design && e.dataTransfer.types.includes(TOOL_MIME)) e.preventDefault();
           }}
@@ -178,6 +251,8 @@ export function PageFrame({
           {existing.flatMap((f) =>
             f.widgets
               .filter((wd) => page.kind === "pdf" && wd.page === page.index)
+              .map((wd) => ({ ...wd, box: toView(page, wd.box) }))
+              .filter((wd) => !view.changed || boxesOverlap(wd.box, { left: 0, top: 0, width: page.width, height: page.height }))
               .map((wd, wi) => {
                 const value = (s.history.present.existingValues[f.name] ?? f.value) as FieldValue;
                 const kind = f.type === "text" ? (f.multiline ? "multiline" : "text") : f.type === "checkbox" || f.type === "radio" || f.type === "dropdown" || f.type === "listbox" || f.type === "signature" ? f.type : null;
@@ -254,7 +329,13 @@ export function PageFrame({
           {drag && (() => {
             const b = dragBox({ x: drag.x0, y: drag.y0 }, { x: drag.x1, y: drag.y1 });
             return (
-              tool === "highlight" ? (
+              tool === "crop" ? (
+                <div
+                  data-testid="crop-preview"
+                  className="pointer-events-none absolute border-2 border-primary"
+                  style={{ left: b.left * scale, top: b.top * scale, width: b.width * scale, height: b.height * scale, zIndex: 40, boxShadow: "0 0 0 9999px rgb(15 23 42 / 0.45)", clipPath: `inset(${-b.top * scale}px ${-(page.width - b.left - b.width) * scale}px ${-(page.height - b.top - b.height) * scale}px ${-b.left * scale}px)` }}
+                />
+              ) : tool === "highlight" ? (
                 <div
                   data-testid="highlight-preview"
                   className="pointer-events-none absolute"
@@ -269,6 +350,28 @@ export function PageFrame({
               )
             );
           })()}
+          {stroke && (
+            <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${page.width} ${page.height}`} style={{ zIndex: 40 }} aria-hidden>
+              <path d={svgPath(stroke)} fill="none" stroke={s.inkColor} strokeWidth={s.inkWidth} strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          )}
+          {number && (
+            <span
+              data-testid="page-number"
+              className="pointer-events-none absolute whitespace-nowrap leading-none"
+              style={{
+                left: number.x * scale,
+                top: (number.y - number.size * 0.8) * scale,
+                fontSize: number.size * scale,
+                color: number.color,
+                fontFamily: "Helvetica, Arial, sans-serif",
+                transform: number.align === "center" ? "translateX(-50%)" : number.align === "right" ? "translateX(-100%)" : undefined,
+                zIndex: 6,
+              }}
+            >
+              {number.text}
+            </span>
+          )}
           {guides?.x.map((x, i) => <div key={`gx${i}`} className="pointer-events-none absolute top-0 h-full w-px bg-fuchsia-500" style={{ left: x * scale }} />)}
           {guides?.y.map((y, i) => <div key={`gy${i}`} className="pointer-events-none absolute left-0 h-px w-full bg-fuchsia-500" style={{ top: y * scale }} />)}
         </div>
@@ -283,6 +386,12 @@ export function PageFrame({
               ? `Page ${index + 1}: drag over anything on the page to erase it.`
               : tool === "highlight"
                 ? `Page ${index + 1}: drag over the words you want to highlight.`
+              : tool === "ink"
+                ? `Page ${index + 1}: drag to draw.`
+              : tool === "crop"
+                ? `Page ${index + 1}: drag over the part of the page to keep.`
+              : tool === "add-text"
+                ? `Click on page ${index + 1} to type text there.`
               : `Click on page ${index + 1} to place the ${TYPE_LABEL[tool].toLowerCase()}.`}
         </p>
       )}

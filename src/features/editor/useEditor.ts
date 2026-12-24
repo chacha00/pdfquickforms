@@ -17,6 +17,9 @@ import {
 } from "../../lib/forms/model";
 import { canRedo, canUndo, commit, initHistory, redo, replace, undo, type History } from "../../lib/forms/history";
 import { clampBox } from "../../lib/coordinates/geometry";
+import type { PageNumbering } from "../../lib/forms/pageNumbers";
+import { cropElements, cropPage, turnElement, turnPage, uncropPage } from "../../lib/forms/pageView";
+import type { CombineFile, CombineResult } from "../../lib/pdf/forms/combine";
 import { fieldFont } from "../../lib/forms/fonts";
 import { runJob } from "../../lib/pdf/workerClient";
 import type { FieldValue, PdfInspection } from "../../lib/pdf/forms/inspect";
@@ -30,11 +33,21 @@ export interface Doc {
   pages: PageModel[];
   elements: El[];
   existingValues: Record<string, FieldValue>;
+  pageNumbers?: PageNumbering | null;
+}
+
+/** How much to trim from each side of a page (points). */
+export interface Margins {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
 }
 
 /** "edit-text" = click a line of the uploaded PDF's text to cover it and retype it. */
 /** "erase" = drag over part of an uploaded page to cover it (adds a white-out box). */
-export type Tool = "select" | "edit-text" | "erase" | ElementType;
+/** "add-text" = click to type new text. "crop" = drag over the part of a page to keep. */
+export type Tool = "select" | "edit-text" | "erase" | "add-text" | "crop" | ElementType;
 export type Zoom = "fit-width" | "fit-page" | number;
 export type Mode = "design" | "preview";
 
@@ -51,6 +64,9 @@ export interface EditorState {
   tool: Tool;
   /** Color the Highlight tool draws with (remembered in this browser). */
   highlightColor: string;
+  /** Color and thickness (pt) the Draw tool uses. */
+  inkColor: string;
+  inkWidth: number;
   mode: Mode;
   zoom: Zoom;
   grid: boolean;
@@ -82,6 +98,8 @@ export function useEditor() {
     selectedId: null,
     tool: "select",
     highlightColor: loadHighlightColor(),
+    inkColor: "#111827",
+    inkWidth: 3,
     mode: "design",
     zoom: "fit-width",
     grid: false,
@@ -104,7 +122,12 @@ export function useEditor() {
 
   const set = useCallback((patch: Partial<EditorState>) => setS((st) => ({ ...st, ...patch })), []);
 
-  const reservedNames = useMemo(() => (s.inspection?.fields ?? []).map((f) => f.name), [s.inspection]);
+  /** The uploaded PDF's own fields that are still on a page of this form. */
+  const existingFields = useMemo(() => {
+    const kept = new Set(doc.pages.map((p) => (p.kind === "pdf" ? p.index : -1)));
+    return (s.inspection?.fields ?? []).filter((f) => !f.widgets.length || f.widgets.some((w) => kept.has(w.page)));
+  }, [s.inspection, doc.pages]);
+  const reservedNames = useMemo(() => existingFields.map((f) => f.name), [existingFields]);
 
   // ---- loading
   const start = useCallback(async (req: StartRequest) => {
@@ -194,7 +217,7 @@ export function useEditor() {
       sourceName: saved.sourceName,
       inspection,
       images: saved.images,
-      history: initHistory({ pages: saved.project.pages, elements: saved.project.elements, existingValues: saved.project.existingValues }),
+      history: initHistory({ pages: saved.project.pages, elements: saved.project.elements, existingValues: saved.project.existingValues, pageNumbers: saved.project.pageNumbers }),
       selectedId: null,
       savedAt: saved.updatedAt,
       dirty: false,
@@ -414,16 +437,79 @@ export function useEditor() {
     [change],
   );
 
-  /** Swap orientation of a blank page, keeping elements inside it. */
-  const rotateBlankPage = useCallback(
+  /** Turn a page 90° clockwise. Blank pages just swap orientation, keeping elements inside. */
+  const rotatePage = useCallback(
     (index: number) =>
       change((d) => {
         const p = d.pages[index];
-        if (!p || p.kind !== "blank") return d;
+        if (!p) return d;
+        if (p.kind === "pdf") {
+          return { ...d, pages: d.pages.map((x, i) => (i === index ? turnPage(p) : x)), elements: d.elements.map((e) => (e.pageId === p.id ? turnElement(e, p) : e)) };
+        }
         const np = { ...p, width: p.height, height: p.width };
         return { ...d, pages: d.pages.map((x, i) => (i === index ? np : x)), elements: d.elements.map((e) => (e.pageId === p.id ? { ...e, ...clampBox(e, np) } : e)) };
       }),
     [change],
+  );
+
+  /** Trim the given pages (one undo step). Pages that would end up too small are skipped. Returns how many were cropped. */
+  const cropPages = useCallback(
+    (indexes: number[], m: Margins): number => {
+      const cuts = indexes.flatMap((i) => {
+        const p = stateRef.current.history.present.pages[i];
+        const r = p && cropPage(p, { left: m.left, top: m.top, width: p.width - m.left - m.right, height: p.height - m.top - m.bottom });
+        return r ? [r] : [];
+      });
+      if (cuts.length) {
+        change((d) => ({
+          ...d,
+          pages: d.pages.map((p) => cuts.find((c) => c.page.id === p.id)?.page ?? p),
+          elements: cuts.reduce((els, c) => cropElements(els, c.page, c.area), d.elements),
+        }));
+      }
+      setS((x) => ({ ...x, tool: "select", selectedId: null }));
+      return cuts.length;
+    },
+    [change],
+  );
+
+  const uncropPages = useCallback(
+    (indexes: number[]) =>
+      change((d) => {
+        const back = new Map(indexes.flatMap((i) => (d.pages[i] && uncropPage(d.pages[i])) || []).map((r) => [r.page.id, r]));
+        if (!back.size) return d;
+        return {
+          ...d,
+          pages: d.pages.map((p) => back.get(p.id)?.page ?? p),
+          elements: d.elements.map((e) => {
+            const r = back.get(e.pageId);
+            return r ? { ...e, left: e.left + r.shift.x, top: e.top + r.shift.y } : e;
+          }),
+        };
+      }),
+    [change],
+  );
+
+  const setPageNumbers = useCallback((n: PageNumbering | null) => change((d) => ({ ...d, pageNumbers: n })), [change]);
+
+  /**
+   * Add other files' pages at position `at`. They're appended to the source PDF, so pages already
+   * in the editor keep their place in it, and undo only has to take the new pages out again.
+   */
+  const combineFiles = useCallback(
+    async (files: CombineFile[], at: number) => {
+      const st = stateRef.current;
+      const { outputs, data } = await runJob({ op: "combine", source: st.source, files, reserved: [...usedNames(st.history.present.elements)] });
+      const { inspection, firstNew, renamed } = data as CombineResult;
+      const added: PageModel[] = inspection.pages.slice(firstNew).map((p, i) => ({ id: newId("p"), kind: "pdf", index: firstNew + i, ...p }));
+      setS((x) => {
+        const d = x.history.present;
+        const pages = [...d.pages.slice(0, at), ...added, ...d.pages.slice(at)];
+        return { ...x, source: outputs[0]!, sourceName: x.sourceName ?? files[0]!.name, inspection, history: commit(x.history, { ...d, pages }), selectedId: null, dirty: true };
+      });
+      return { added: added.length, renamed };
+    },
+    [],
   );
 
   // ---- suggestions
@@ -468,7 +554,7 @@ export function useEditor() {
   const project = useCallback((): Project => {
     const st = stateRef.current;
     const d = st.history.present;
-    return { version: 1, id: st.projectId, name: st.name, pages: d.pages, elements: d.elements, existingValues: d.existingValues };
+    return { version: 1, id: st.projectId, name: st.name, pages: d.pages, elements: d.elements, existingValues: d.existingValues, pageNumbers: d.pageNumbers };
   }, []);
 
   const save = useCallback(async () => {
@@ -504,7 +590,12 @@ export function useEditor() {
     duplicatePage,
     deletePage,
     movePage,
-    rotateBlankPage,
+    rotatePage,
+    cropPages,
+    uncropPages,
+    setPageNumbers,
+    combineFiles,
+    existingFields,
     pageHasExistingFields,
     addSuggestions,
     acceptSuggestion,

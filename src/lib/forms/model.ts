@@ -7,8 +7,10 @@
  * as the user sees it (page /Rotate already applied). See lib/coordinates.
  */
 
+import type { PageNumbering } from "./pageNumbers";
+
 export type FieldType = "text" | "checkbox" | "radio" | "dropdown" | "listbox" | "date" | "email" | "phone" | "signature";
-export type LayoutType = "heading" | "paragraph" | "line" | "rect" | "image" | "whiteout" | "highlight";
+export type LayoutType = "heading" | "paragraph" | "line" | "rect" | "image" | "whiteout" | "highlight" | "ink" | "note";
 export type ElementType = FieldType | LayoutType;
 /** The three PDF standard fonts work everywhere, including inside fillable fields. */
 export type StandardFontFamily = "helvetica" | "times" | "courier";
@@ -19,7 +21,7 @@ export type Align = "left" | "center" | "right";
 export type DateFormat = "mm/dd/yyyy" | "dd/mm/yyyy" | "yyyy-mm-dd";
 
 export const FIELD_TYPES: FieldType[] = ["text", "checkbox", "radio", "dropdown", "listbox", "date", "email", "phone", "signature"];
-export const LAYOUT_TYPES: LayoutType[] = ["heading", "paragraph", "line", "rect", "image", "whiteout", "highlight"];
+export const LAYOUT_TYPES: LayoutType[] = ["heading", "paragraph", "line", "rect", "image", "whiteout", "highlight", "ink", "note"];
 
 export const TYPE_LABEL: Record<ElementType, string> = {
   text: "Text field",
@@ -38,6 +40,8 @@ export const TYPE_LABEL: Record<ElementType, string> = {
   image: "Image",
   whiteout: "White-out",
   highlight: "Highlight",
+  ink: "Drawing",
+  note: "Comment",
 };
 
 export function isField(t: ElementType): t is FieldType {
@@ -91,10 +95,22 @@ export interface El {
   borderWidth?: number;
   /** Image element / drawn-or-typed signature appearance. */
   imageId?: string;
+  /** Freehand drawing: x,y pairs as fractions of the box (see lib/forms/ink). */
+  points?: number[];
 }
 
+/** width/height are the size as shown. `base`, `crop` and `turn` are set once a page is cropped or turned (see lib/forms/pageView). */
 export type PageModel =
-  | { id: string; kind: "pdf"; index: number; width: number; height: number }
+  | {
+      id: string;
+      kind: "pdf";
+      index: number;
+      width: number;
+      height: number;
+      base?: { width: number; height: number };
+      crop?: { left: number; top: number; width: number; height: number };
+      turn?: 0 | 90 | 180 | 270;
+    }
   | { id: string; kind: "blank"; width: number; height: number };
 
 export interface ProjectImage {
@@ -112,6 +128,8 @@ export interface Project {
   elements: El[];
   /** Values typed into fields that already existed in the uploaded PDF, by field name. */
   existingValues: Record<string, string | boolean | string[]>;
+  /** Page numbers printed on the pages, if turned on. */
+  pageNumbers?: PageNumbering | null;
 }
 
 // ---------------------------------------------------------------- sizes
@@ -232,6 +250,11 @@ export function createElement(
     case "highlight":
       // A see-through band of color over the page; the color is the user's pick.
       return { ...base, ...place(160, 16), background: "#ffe500", border: null, borderWidth: 0 };
+    case "ink":
+      return { ...base, ...place(100, 40), points: [], color: "#111827", borderWidth: 3 };
+    case "note":
+      // A comment: an icon on the page that opens to show its text in PDF readers.
+      return { ...base, ...place(22, 22), value: "", color: "#facc15" };
   }
 }
 
@@ -295,6 +318,7 @@ export function projectIssues(p: Project, reservedNames: Iterable<string> = []):
   for (const e of p.elements) {
     if (!pageIds.has(e.pageId)) issues.push({ elementId: e.id, message: `${TYPE_LABEL[e.type]} is on a page that no longer exists.` });
     if (e.width <= 0 || e.height <= 0) issues.push({ elementId: e.id, message: `${TYPE_LABEL[e.type]} has no size.` });
+    if (e.type === "note" && !e.value?.trim()) issues.push({ elementId: e.id, message: "A comment is empty. Write something in it or delete it." });
     if (!isField(e.type)) continue;
     const name = e.type === "radio" ? e.group : e.name;
     if (!name || !sanitizeFieldName(name)) {

@@ -254,6 +254,11 @@ export function PropertiesPanel({ api, el }: { api: EditorApi; el: El }) {
         </div>
       )}
 
+      {el.type === "note" && (
+        <Row label="Comment" htmlFor="p-note" hint="Opens from an icon on the page in PDF readers.">
+          <textarea id="p-note" className={`${inputClass} !h-24 py-2 !text-sm`} value={el.value ?? ""} onChange={(e) => u({ value: e.target.value }, `value:${el.id}`)} />
+        </Row>
+      )}
       {/* ---- layout text */}
       {(el.type === "heading" || el.type === "paragraph") && (
         <Row label="Text" htmlFor="p-text">
@@ -342,8 +347,8 @@ export function PropertiesPanel({ api, el }: { api: EditorApi; el: El }) {
 
       {/* ---- colours */}
       <div className="space-y-2">
-        {(typography || el.type === "checkbox" || el.type === "radio" || el.type === "line" || el.type === "signature") && (
-          <ColorRow label={el.type === "line" ? "Line color" : el.type === "checkbox" || el.type === "radio" ? "Mark color" : "Text color"} value={el.color} onChange={(v) => u({ color: v ?? "#000000" })} />
+        {(typography || el.type === "checkbox" || el.type === "radio" || el.type === "line" || el.type === "signature" || el.type === "ink" || el.type === "note") && (
+          <ColorRow label={el.type === "line" || el.type === "ink" ? "Line color" : el.type === "note" ? "Icon color" : el.type === "checkbox" || el.type === "radio" ? "Mark color" : "Text color"} value={el.color} onChange={(v) => u({ color: v ?? "#000000" })} />
         )}
         {typography && (
           <div>
@@ -365,7 +370,7 @@ export function PropertiesPanel({ api, el }: { api: EditorApi; el: El }) {
             )}
           </div>
         )}
-        {el.type !== "line" && el.type !== "image" && el.type !== "signature" && (
+        {el.type !== "line" && el.type !== "image" && el.type !== "signature" && el.type !== "ink" && el.type !== "note" && (
           <>
             {el.type === "highlight" ? (
               <ColorRow
@@ -390,8 +395,8 @@ export function PropertiesPanel({ api, el }: { api: EditorApi; el: El }) {
             {el.type !== "highlight" && <ColorRow label="Border" value={el.border} allowNone onChange={(v) => u({ border: v, borderWidth: v ? (el.borderWidth || 1) : 0 })} />}
           </>
         )}
-        {(el.border || el.type === "line") && (
-          <Row label={el.type === "line" ? "Thickness (pt)" : "Border width (pt)"} htmlFor="p-bw">
+        {(el.border || el.type === "line" || el.type === "ink") && (
+          <Row label={el.type === "line" || el.type === "ink" ? "Thickness (pt)" : "Border width (pt)"} htmlFor="p-bw">
             <input id="p-bw" type="number" min={0.25} max={12} step={0.25} className={small} value={el.borderWidth ?? 1} onChange={(e) => u({ borderWidth: Math.max(0.25, Number(e.target.value) || 1) })} />
           </Row>
         )}

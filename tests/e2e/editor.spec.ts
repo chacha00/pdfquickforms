@@ -1,9 +1,12 @@
 import { writeFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { PDFDict, PDFDocument, PDFName } from "pdf-lib";
 import { clickAt, clickDownload, dragOn, downloadBytes, fixture, openBlank, openPdf, pdfjsWidgets, place, readFields, trackConsoleErrors } from "./helpers";
+
+/** The left panel (the quick toolbar has some of the same tools). */
+const sidebar = (page: Page) => page.getByRole("complementary", { name: "Tools and pages" });
 
 let errors: string[] = [];
 test.beforeEach(({ page }) => {
@@ -266,7 +269,7 @@ test("fonts and colors: choose a bundled font and a swatch color; export embeds 
 
 test("edit text in an uploaded PDF: covers the old words and retypes them; white-out erases", async ({ page }) => {
   await openPdf(page, "paper-form.pdf");
-  await page.getByRole("button", { name: "Edit text", exact: true }).click();
+  await sidebar(page).getByRole("button", { name: "Edit text", exact: true }).click();
   const target = page.getByRole("button", { name: "Change the text “Membership application”" });
   await expect(target).toBeVisible();
   await expect(page.getByTestId("whiteout-note")).toContainText("still inside the file");
@@ -278,10 +281,10 @@ test("edit text in an uploaded PDF: covers the old words and retypes them; white
   await expect(page.getByLabel("Size")).toHaveValue("11");
   await text.fill("Volunteer application");
   // The replaced line no longer offers itself for editing.
-  await page.getByRole("button", { name: "Edit text", exact: true }).click();
+  await sidebar(page).getByRole("button", { name: "Edit text", exact: true }).click();
   await expect(page.getByRole("button", { name: "Change the text “Membership application”" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Change the text “Phone:”/ })).toBeVisible();
-  await page.getByRole("button", { name: "Edit text", exact: true }).click(); // back to select
+  await sidebar(page).getByRole("button", { name: "Edit text", exact: true }).click(); // back to select
 
   // White-out tool: erase "Phone:" and put a field there instead.
   await page.getByRole("button", { name: "White-out", exact: true }).click();
@@ -301,7 +304,7 @@ test("edit text in an uploaded PDF: covers the old words and retypes them; white
 
 test("eraser: drag over words to erase them; stays on for the next drag; undo brings them back", async ({ page }) => {
   await openPdf(page, "paper-form.pdf");
-  const eraser = page.getByRole("button", { name: "Eraser", exact: true });
+  const eraser = sidebar(page).getByRole("button", { name: "Eraser", exact: true });
   await eraser.click();
   await expect(eraser).toHaveAttribute("aria-pressed", "true");
   // "Phone:" sits on the baseline at y = 792 - 610.
@@ -314,17 +317,17 @@ test("eraser: drag over words to erase them; stays on for the next drag; undo br
   await dragOn(page, 1, 66, 792 - 550 - 12, 220, 792 - 550 + 5);
   await clickAt(page, 1, 400, 400);
 
-  await page.getByRole("button", { name: "Edit text", exact: true }).click();
+  await sidebar(page).getByRole("button", { name: "Edit text", exact: true }).click();
   await expect(page.getByRole("button", { name: "Change the text “Membership application”" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Change the text “Phone:”/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Send me the newsletter/ })).toHaveCount(0);
-  await page.getByRole("button", { name: "Edit text", exact: true }).click();
+  await sidebar(page).getByRole("button", { name: "Edit text", exact: true }).click();
 
   await page.keyboard.press("Control+z");
-  await page.getByRole("button", { name: "Edit text", exact: true }).click();
+  await sidebar(page).getByRole("button", { name: "Edit text", exact: true }).click();
   await expect(page.getByRole("button", { name: /Send me the newsletter/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /Change the text “Phone:”/ })).toHaveCount(0);
-  await page.getByRole("button", { name: "Edit text", exact: true }).click();
+  await sidebar(page).getByRole("button", { name: "Edit text", exact: true }).click();
 
   // The download still works with the erased area in it.
   const bytes = await downloadBytes(await clickDownload(page));
@@ -334,7 +337,7 @@ test("eraser: drag over words to erase them; stays on for the next drag; undo br
 
 test("highlight: pick a color, drag over words; the color is remembered and can be changed later", async ({ page }) => {
   await openPdf(page, "paper-form.pdf");
-  const tool = page.getByRole("button", { name: "Highlight", exact: true });
+  const tool = sidebar(page).getByRole("button", { name: "Highlight", exact: true });
   await tool.click();
   const colors = page.getByTestId("highlight-colors");
   await expect(colors.getByRole("button", { name: "Yellow" })).toHaveAttribute("aria-pressed", "true");
@@ -358,13 +361,13 @@ test("highlight: pick a color, drag over words; the color is remembered and can 
   // The last color picked is remembered next time.
   await page.goto("/");
   await openPdf(page, "paper-form.pdf");
-  await page.getByRole("button", { name: "Highlight", exact: true }).click();
+  await sidebar(page).getByRole("button", { name: "Highlight", exact: true }).click();
   await expect(page.getByTestId("highlight-colors").getByRole("button", { name: "Orange" })).toHaveAttribute("aria-pressed", "true");
 });
 
 test("highlights are in the downloaded PDF, see-through", async ({ page }) => {
   await openPdf(page, "paper-form.pdf");
-  await page.getByRole("button", { name: "Highlight", exact: true }).click();
+  await sidebar(page).getByRole("button", { name: "Highlight", exact: true }).click();
   await page.getByTestId("highlight-colors").getByRole("button", { name: "Blue" }).click();
   await dragOn(page, 1, 66, 168, 115, 189);
   const bytes = await downloadBytes(await clickDownload(page));

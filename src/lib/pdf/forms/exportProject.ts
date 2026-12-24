@@ -14,20 +14,34 @@ import {
   PDFDocument,
   PDFHexString,
   PDFName,
+  LineCapStyle,
+  LineJoinStyle,
   PDFString,
   TextAlignment,
+  appendBezierCurve,
   degrees,
+  moveTo,
+  popGraphicsState,
+  pushGraphicsState,
+  setLineCap,
+  setLineJoin,
+  setLineWidth,
+  setStrokingColor,
+  stroke,
   type PDFField,
   type PDFFont,
   type PDFPage,
   type PDFRadioGroup,
 } from "pdf-lib";
-import { PdfError, loadPdf } from "../engine";
+import { PdfError, loadPdf, normalizeRotation } from "../engine";
 import { displayBoxToUserRect, displayToUser, widgetPlacement, type DisplayBox } from "../../coordinates/geometry";
 import { formatDate, isField, sanitizeFieldName, type El, type Project, type ProjectImage } from "../../forms/model";
 import { applyExistingValues, fieldType } from "./inspect";
 import { fieldFont, isEmbeddedFont } from "../../forms/fonts";
 import { HIGHLIGHT_OPACITY } from "../../forms/highlight";
+import { inkPoints, smoothLine, type Pt } from "../../forms/ink";
+import { pageNumberAnchor, pageNumberText } from "../../forms/pageNumbers";
+import { pageView } from "../../forms/pageView";
 import { assertEncodable, fontCache, hexColor, pageGeometry, wrapText } from "./shared";
 
 export interface ExportInput {
@@ -58,6 +72,7 @@ export async function exportProject(input: ExportInput, onProgress: (f: number) 
   const original = doc.getPages();
   const used = new Map<number, number>();
   const finalPages: PDFPage[] = [];
+  const originalGeometry = original.map(pageGeometry);
   for (const pm of project.pages) {
     if (pm.kind === "blank") {
       finalPages.push(doc.addPage([pm.width, pm.height]));
@@ -77,6 +92,16 @@ export async function exportProject(input: ExportInput, onProgress: (f: number) 
       finalPages.push(copy!);
     }
   }
+  // Crops and turns are measured from the untouched original, so copies of one page can differ.
+  project.pages.forEach((pm, i) => {
+    if (pm.kind !== "pdf") return;
+    const v = pageView(pm);
+    const g = originalGeometry[pm.index]!;
+    if (!v.changed) return;
+    const r = displayBoxToUserRect(v.crop, g.box, g.rotation);
+    if (pm.crop) finalPages[i]!.setCropBox(r.x, r.y, r.width, r.height);
+    finalPages[i]!.setRotation(degrees(normalizeRotation(g.rotation + v.turn)));
+  });
   // Remove fields that only live on deleted pages, then rebuild the page order.
   const keptRefs = new Set(finalPages.map((p) => p.ref.toString()));
   for (const f of form.getFields()) {
@@ -187,6 +212,47 @@ export async function exportProject(input: ExportInput, onProgress: (f: number) 
       case "highlight": {
         // Multiply keeps the words underneath dark, like a real highlighter.
         page.drawRectangle({ ...userRect, color: hexColor(el.background ?? "#ffe500"), opacity: HIGHLIGHT_OPACITY, blendMode: BlendMode.Multiply, borderWidth: 0 });
+        break;
+      }
+      case "ink": {
+        const line = smoothLine(inkPoints(el.points ?? [], box));
+        if (!line) break;
+        const at = (p: Pt) => displayToUser(p[0], p[1], g.box, g.rotation);
+        page.pushOperators(
+          pushGraphicsState(),
+          setLineCap(LineCapStyle.Round),
+          setLineJoin(LineJoinStyle.Round),
+          setLineWidth(Math.max(0.25, el.borderWidth ?? 3)),
+          setStrokingColor(color),
+          moveTo(...at(line.start)),
+          ...line.curves.map((c) => appendBezierCurve(...at(c.c1), ...at(c.c2), ...at(c.end))),
+          stroke(),
+          popGraphicsState(),
+        );
+        break;
+      }
+      case "note": {
+        const text = (el.value ?? "").trim();
+        if (!text) break;
+        const c = hexColor(el.color) ?? hexColor("#facc15")!;
+        const rgbOps = `${c.red.toFixed(3)} ${c.green.toFixed(3)} ${c.blue.toFixed(3)}`;
+        // Our own icon, so the comment looks the same in readers that don't draw one.
+        const icon = doc.context.register(
+          doc.context.stream(`${rgbOps} rg 0.2 0.2 0.2 RG 1 w 1 6 m 1 21 l 21 21 l 21 6 l 10 6 l 6 1 l 6 6 l h B 5 16.5 m 17 16.5 l 5 12.5 m 17 12.5 l 5 9 m 12 9 l S`, { Type: "XObject", Subtype: "Form", BBox: [0, 0, 22, 22] }),
+        );
+        const note = doc.context.obj({
+          Type: "Annot",
+          Subtype: "Text",
+          Rect: [userRect.x, userRect.y, userRect.x + userRect.width, userRect.y + userRect.height],
+          Contents: PDFHexString.fromText(text),
+          Name: "Comment",
+          C: [c.red, c.green, c.blue],
+          F: 28, // print, keep its size, stay upright
+          P: page.ref,
+          M: PDFString.fromDate(new Date()),
+          AP: { N: icon },
+        });
+        page.node.addAnnot(doc.context.register(note));
         break;
       }
       case "image": {
@@ -329,6 +395,21 @@ export async function exportProject(input: ExportInput, onProgress: (f: number) 
       }
     }
     onProgress(0.2 + ((n + 1) / total) * 0.6);
+  }
+
+  // ---- Page numbers
+  if (project.pageNumbers) {
+    const n = project.pageNumbers;
+    const f = await font("helvetica");
+    finalPages.forEach((page, i) => {
+      const text = pageNumberText(n, i, finalPages.length);
+      if (!text) return;
+      const g = pageGeometry(page);
+      const a = pageNumberAnchor(n, g.display);
+      const w = f.widthOfTextAtSize(text, n.size);
+      const [x, y] = displayToUser(a.x - (a.align === "center" ? w / 2 : a.align === "right" ? w : 0), a.y, g.box, g.rotation);
+      page.drawText(text, { x, y, size: n.size, font: f, color: hexColor(n.color), rotate: degrees(g.rotation) });
+    });
   }
 
   // ---- 4. Appearances (per-field fonts), then save without pdf-lib overriding them with Helvetica.

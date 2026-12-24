@@ -2,7 +2,7 @@
  * Local project persistence in IndexedDB. Projects (including the source PDF
  * and images) are stored only in this browser on this device — never uploaded.
  */
-import type { Project, ProjectImage } from "../forms/model";
+import { isField, type Project, type ProjectImage } from "../forms/model";
 import { isNoLocalSave } from "./privateMode";
 
 export interface SavedProject {
@@ -80,7 +80,7 @@ export async function listProjects(): Promise<ProjectSummary[]> {
       name: p.name,
       updatedAt: p.updatedAt,
       pages: p.project.pages.length,
-      fields: p.project.elements.filter((e) => !["heading", "paragraph", "line", "rect", "image", "whiteout", "highlight"].includes(e.type)).length,
+      fields: p.project.elements.filter((e) => isField(e.type)).length,
     }))
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }

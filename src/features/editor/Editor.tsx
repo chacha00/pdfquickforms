@@ -25,6 +25,8 @@ import {
   Phone,
   Pilcrow,
   Plus,
+  Printer,
+  MessageSquarePlus,
   Redo2,
   RotateCw,
   Save,
@@ -37,6 +39,7 @@ import {
   X,
   type LucideIcon,
   Type,
+  TextSelect,
   Eraser,
   Highlighter,
   RectangleHorizontal,
@@ -61,7 +64,9 @@ import { runDetection } from "./detectRunner";
 import { pickImage } from "./pickImage";
 import { useEditor, type Tool, type Zoom } from "./useEditor";
 import { BrandPanel } from "./BrandPanel";
-import { HIGHLIGHT_COLORS, saveHighlightColor } from "../../lib/forms/highlight";
+import { PageDialogs, PageToolButtons, type PageDialog } from "./PageTools";
+import { QuickToolbar, ViewBar } from "./QuickTools";
+import { SignaturePad } from "./SignaturePad";
 
 const FIELD_TOOLS: [ElementType, LucideIcon][] = [
   ["text", TextCursorInput],
@@ -74,21 +79,27 @@ const FIELD_TOOLS: [ElementType, LucideIcon][] = [
   ["phone", Phone],
   ["signature", PenLine],
 ];
+const CONTENT_TOOLS: [Tool, LucideIcon][] = [
+  ["add-text", Type],
+  ["image", ImageIcon],
+  ["note", MessageSquarePlus],
+  ["highlight", Highlighter],
+  ["ink", Pencil],
+];
 const LAYOUT_TOOLS: [ElementType, LucideIcon][] = [
   ["heading", Heading],
   ["paragraph", Pilcrow],
-  ["image", ImageIcon],
   ["line", Minus],
   ["rect", Square],
-  ["highlight", Highlighter],
 ];
 const EXISTING_TEXT_TOOLS: [Tool, LucideIcon][] = [
-  ["edit-text", Type],
+  ["edit-text", TextSelect],
   ["erase", Eraser],
   ["whiteout", RectangleHorizontal],
 ];
-const PICK_TOOLS = new Set<Tool>(["edit-text", "erase", "highlight"]);
-const toolLabel = (t: Tool) => (t === "edit-text" ? "Edit text" : t === "erase" ? "Eraser" : t === "select" ? "Select" : TYPE_LABEL[t]);
+const PICK_TOOLS = new Set<Tool>(["edit-text", "erase", "highlight", "ink", "add-text", "crop"]);
+const TOOL_NAME: Partial<Record<Tool, string>> = { "edit-text": "Edit text", erase: "Eraser", select: "Select", "add-text": "Text", crop: "Crop", ink: "Draw" };
+const toolLabel = (t: Tool) => TOOL_NAME[t] ?? TYPE_LABEL[t as ElementType];
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const PT_TO_PX = 96 / 72;
 
@@ -99,12 +110,15 @@ export function Editor({ startWith }: { startWith: StartRequest }) {
   const pdf = usePdfDocument(s.source);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [busy, setBusy] = useState<null | "export" | "save" | "detect">(null);
+  const [busy, setBusy] = useState<null | "export" | "save" | "detect" | "print">(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [panel, setPanel] = useState<"add" | "pages">("add");
   const [mobileSheet, setMobileSheet] = useState<null | "add" | "pages" | "props">(null);
   const [exportDialog, setExportDialog] = useState<null | { kind: "issues" } | { kind: "suggestions" } | { kind: "done"; bytes: Uint8Array; fields: number }>(null);
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
+  const [pageDialog, setPageDialog] = useState<PageDialog | null>(null);
+  const [signing, setSigning] = useState(false);
+  const [currentPage, setCurrentPage] = useState(0);
   const scroller = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ w: 800, h: 600 });
   const loaded = useRef(false);
@@ -133,18 +147,21 @@ export function Editor({ startWith }: { startWith: StartRequest }) {
     }
   }); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ---- viewport size for fit modes
+  // ---- viewport size for fit modes (the canvas isn't there while a PDF is still opening)
+  const canvasShown = s.ready && !(s.source && pdf.status === "loading");
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
     const ro = new ResizeObserver(() => setViewport({ w: el.clientWidth, h: el.clientHeight }));
     ro.observe(el);
     return () => ro.disconnect();
-  }, [s.ready]);
+  }, [canvasShown]);
 
   const maxW = Math.max(1, ...doc.pages.map((p) => p.width));
   const maxH = Math.max(1, ...doc.pages.map((p) => p.height));
-  const pad = viewport.w < 640 ? 16 : 48;
+  // Room for the floating toolbar at the left of the page (it moves to the bottom on phones).
+  const gutter = isMd && s.mode === "design" ? 40 : 0;
+  const pad = (viewport.w < 640 ? 16 : 48) + gutter;
   const scale =
     s.zoom === "fit-width"
       ? Math.min(3, (viewport.w - pad) / maxW)
@@ -258,6 +275,78 @@ export function Editor({ startWith }: { startWith: StartRequest }) {
     }
   }
 
+  /** Print the finished PDF: it opens in a new tab, where the browser's PDF viewer prints it. */
+  async function print() {
+    if (api.issues.length) return setExportDialog({ kind: "issues" });
+    setError(null);
+    const win = window.open("", "_blank"); // opened during the click so pop-up blockers allow it
+    setBusy("print");
+    try {
+      const blob = pdfBlob((await api.exportPdf()).bytes);
+      if (win) {
+        const url = URL.createObjectURL(blob);
+        setTimeout(() => URL.revokeObjectURL(url), 5 * 60_000);
+        win.location.href = url;
+        setNotice("Your PDF opened in a new tab. Use its Print button (or Ctrl+P / Cmd+P) to print it.");
+      } else {
+        const name = `${baseName(s.name || "form")}-to-print.pdf`;
+        downloadBlob(blob, name);
+        setNotice(`Pop-ups are blocked, so ${name} was downloaded instead. Open it and print.`);
+      }
+    } catch (e) {
+      win?.close();
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const pageFrame = (i: number) => document.querySelector<HTMLElement>(`[data-page-index="${i}"]`);
+  const shownPage = Math.min(currentPage, doc.pages.length - 1);
+  /** The page nearest the middle of the screen is the "current" one. */
+  function trackPage() {
+    const box = scroller.current?.getBoundingClientRect();
+    if (!box) return;
+    const mid = box.top + box.height / 2;
+    let best = 0;
+    let dist = Infinity;
+    doc.pages.forEach((_, i) => {
+      const r = pageFrame(i)?.getBoundingClientRect();
+      const d = !r ? Infinity : mid < r.top ? r.top - mid : mid > r.bottom ? mid - r.bottom : 0;
+      if (d < dist) [best, dist] = [i, d];
+    });
+    setCurrentPage(best);
+  }
+  // Picking a tool on a phone uncovers the page (and the tool's colors) by closing the sheet.
+  useEffect(() => {
+    if (s.tool !== "select") setMobileSheet(null);
+  }, [s.tool]);
+  const goToPage = (i: number) => {
+    setCurrentPage(i);
+    pageFrame(i)?.scrollIntoView({ block: "start" });
+  };
+
+  /** Put a drawn or typed signature on the page in view, ready to be dragged into place. */
+  function placeSignature(img: { kind: "png" | "jpeg"; bytes: Uint8Array; width: number; height: number }) {
+    setSigning(false);
+    const page = doc.pages[shownPage]!;
+    const view = scroller.current!.getBoundingClientRect();
+    const r = pageFrame(shownPage)!.getBoundingClientRect();
+    const width = Math.min(200, page.width / 2);
+    const height = (width * img.height) / img.width;
+    const y = ((Math.max(view.top, r.top) + Math.min(view.bottom, r.bottom)) / 2 - r.top) / scale;
+    api.addElement("image", page.id, { x: (page.width - width) / 2, y }, { imageId: api.addImage(img), width, height, top: y - height / 2 });
+    setNotice("Drag your signature to where it belongs. It's a picture of your signature, not a certified digital signature.");
+  }
+
+  function pickPageTool(t: "organize" | PageDialog["kind"]) {
+    setMobileSheet(null);
+    if (t === "organize") {
+      setPanel("pages");
+      if (!isMd) setMobileSheet("pages");
+    } else setPageDialog(t === "crop" ? { kind: "crop", page: shownPage } : t === "combine" ? { kind: "combine", after: shownPage } : { kind: "numbers" });
+  }
+
   async function detect() {
     if (pdf.status !== "ready") return;
     setBusy("detect");
@@ -310,7 +399,7 @@ export function Editor({ startWith }: { startWith: StartRequest }) {
       </div>
     );
   }
-  if (!s.ready || (s.source && pdf.status === "loading")) {
+  if (!canvasShown) {
     return (
       <p className="flex h-screen items-center justify-center gap-2 text-muted-strong" role="status">
         <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> Opening the editor…
@@ -332,8 +421,9 @@ export function Editor({ startWith }: { startWith: StartRequest }) {
       {panel === "add" ? (
         <>
           <ToolGroup title="Form fields" tools={FIELD_TOOLS} api={api} />
+          <ToolGroup title="Add content" tools={CONTENT_TOOLS} api={api} />
+          <PageToolButtons onPick={pickPageTool} />
           <ToolGroup title="Layout" tools={LAYOUT_TOOLS} api={api} />
-          {s.tool === "highlight" && <HighlightColors api={api} />}
           {s.source && (
             <div>
               <ToolGroup title="Change existing text" tools={EXISTING_TEXT_TOOLS} api={api} />
@@ -345,7 +435,7 @@ export function Editor({ startWith }: { startWith: StartRequest }) {
               </p>
             </div>
           )}
-          <p className="text-xs text-muted-strong">Click a tool, then click the page. Or drag a tool onto the page. <strong>Highlight:</strong> pick a color, then drag over the words.</p>
+          <p className="text-xs text-muted-strong">Click a tool, then click the page. Or drag a tool onto the page. <strong>Highlight</strong> and <strong>Draw:</strong> pick a color, then drag on the page.</p>
           <BrandPanel api={api} />
         </>
       ) : (
@@ -410,6 +500,7 @@ export function Editor({ startWith }: { startWith: StartRequest }) {
             ))}
           </select>
           <TopButton icon={Plus} label="Zoom in" iconOnly onClick={() => zoomStep(1)} />
+          <TopButton icon={busy === "print" ? Loader2 : Printer} label="Print" iconOnly onClick={() => void print()} disabled={busy !== null} />
           <TopButton icon={Grid3x3} label="Snap to grid" iconOnly pressed={s.grid} onClick={() => api.set({ grid: !s.grid })} />
         </div>
         {s.source && (
@@ -479,8 +570,9 @@ export function Editor({ startWith }: { startWith: StartRequest }) {
         {design && isMd && <aside className="w-60 shrink-0 overflow-y-auto border-r border-line bg-surface p-3" aria-label="Tools and pages">{toolsPanel}</aside>}
 
         {/* ---------- canvas */}
-        <main ref={scroller} id="main" className="relative min-w-0 flex-1 overflow-auto" tabIndex={-1}>
-          <div className="space-y-6 py-6 pb-28 md:pb-10" style={{ minWidth: maxW * scale + pad }}>
+        <div className="relative flex min-w-0 flex-1">
+        <main ref={scroller} id="main" className="relative min-w-0 flex-1 overflow-auto" tabIndex={-1} onScroll={trackPage}>
+          <div className="space-y-6 py-6 pb-32 lg:pb-16" style={{ minWidth: maxW * scale + pad, paddingLeft: gutter }}>
             {doc.pages.map((p, i) => (
               <PageFrame
                 key={p.id}
@@ -490,14 +582,18 @@ export function Editor({ startWith }: { startWith: StartRequest }) {
                 total={doc.pages.length}
                 scale={scale}
                 pdf={pdf.status === "ready" ? pdf.doc : null}
-                existing={s.inspection?.fields ?? []}
+                existing={api.existingFields}
                 focusId={focusId}
                 onFocused={() => setFocusId(null)}
                 onPlaced={(el) => void onPlaced(el)}
+                onCropArea={(page, a) => setPageDialog({ kind: "crop", page, margins: { left: a.left, top: a.top, right: p.width - a.left - a.width, bottom: p.height - a.top - a.height } })}
               />
             ))}
           </div>
         </main>
+        {design && <QuickToolbar api={api} onSign={() => setSigning(true)} />}
+        <ViewBar current={shownPage} total={doc.pages.length} onGo={goToPage} onRotate={design ? () => api.rotatePage(shownPage) : undefined} onZoom={zoomStep} />
+        </div>
 
         {/* ---------- right sidebar (desktop) */}
         {isLg && (
@@ -528,6 +624,19 @@ export function Editor({ startWith }: { startWith: StartRequest }) {
       )}
 
       {/* ---------- dialogs */}
+      <PageDialogs
+        api={api}
+        dialog={pageDialog}
+        onClose={() => {
+          if (!pageDialog) return; // the browser reports the close once more after we close it
+          setPageDialog(null);
+          if (s.tool === "crop") api.set({ tool: "select" });
+        }}
+        onNotice={setNotice}
+      />
+      <Modal open={signing} title="Sign" onClose={() => setSigning(false)}>
+        <SignaturePad onCancel={() => setSigning(false)} onDone={placeSignature} />
+      </Modal>
       <Modal open={exportDialog?.kind === "issues"} title="Fix these before downloading" onClose={() => setExportDialog(null)}>
         <ul className="space-y-2 text-sm">
           {api.issues.map((iss, i) => (
@@ -694,40 +803,6 @@ function ToolGroup({ title, tools, api }: { title: string; tools: [Tool, LucideI
   );
 }
 
-/** Color choices for the Highlight tool. The pick is remembered for next time. */
-function HighlightColors({ api }: { api: ReturnType<typeof useEditor> }) {
-  const current = api.s.highlightColor;
-  const pick = (hex: string) => {
-    api.set({ highlightColor: hex });
-    saveHighlightColor(hex);
-  };
-  return (
-    <div role="group" aria-labelledby="hl-colors" data-testid="highlight-colors" className="rounded-lg border border-line p-2">
-      <p id="hl-colors" className="mb-1.5 text-xs font-semibold text-ink">
-        Highlight color
-      </p>
-      <div className="flex flex-wrap items-center gap-1.5">
-        {HIGHLIGHT_COLORS.map((c) => (
-          <button
-            key={c.hex}
-            type="button"
-            aria-label={c.name}
-            aria-pressed={current === c.hex}
-            title={c.name}
-            onClick={() => pick(c.hex)}
-            className={`h-7 w-7 rounded-full border ${current === c.hex ? "border-primary ring-2 ring-primary ring-offset-1" : "border-line"}`}
-            style={{ background: c.hex }}
-          />
-        ))}
-        <label className="ml-1 inline-flex items-center gap-1 text-xs text-muted-strong" title="Pick any color">
-          <input type="color" aria-label="Custom highlight color" value={current} onChange={(e) => pick(e.target.value)} className="h-7 w-8 cursor-pointer rounded border border-line" />
-          Custom
-        </label>
-      </div>
-    </div>
-  );
-}
-
 function PagesList({ api, onDelete }: { api: ReturnType<typeof useEditor>; onDelete: (i: number) => void }) {
   const { doc } = api;
   return (
@@ -753,7 +828,7 @@ function PagesList({ api, onDelete }: { api: ReturnType<typeof useEditor>; onDel
                 <IconBtn label={`Move page ${i + 1} up`} disabled={i === 0} onClick={() => api.movePage(i, i - 1)} icon={ChevronUp} />
                 <IconBtn label={`Move page ${i + 1} down`} disabled={i === doc.pages.length - 1} onClick={() => api.movePage(i, i + 1)} icon={ChevronDown} />
                 <IconBtn label={hasExisting ? `Page ${i + 1} has original form fields and can't be duplicated` : `Duplicate page ${i + 1}`} disabled={hasExisting} onClick={() => api.duplicatePage(i)} icon={Copy} />
-                <IconBtn label={p.kind === "blank" ? `Change orientation of page ${i + 1}` : "Orientation can only be changed on blank pages"} disabled={p.kind !== "blank"} onClick={() => api.rotateBlankPage(i)} icon={RotateCw} />
+                <IconBtn label={p.kind === "blank" ? `Change orientation of page ${i + 1}` : `Turn page ${i + 1}`} onClick={() => api.rotatePage(i)} icon={RotateCw} />
                 <IconBtn label={`Insert blank page after page ${i + 1}`} onClick={() => api.addPage(i)} icon={FilePlus2} />
                 <IconBtn label={`Delete page ${i + 1}`} disabled={doc.pages.length <= 1} onClick={() => onDelete(i)} icon={Trash2} />
               </div>
@@ -787,7 +862,7 @@ function MobileTab({ icon: Icon, label, onClick, active, className = "" }: { ico
 
 function FormSummary({ api, fieldCount }: { api: ReturnType<typeof useEditor>; fieldCount: number }) {
   const { s, doc } = api;
-  const existing = s.inspection?.fields.length ?? 0;
+  const existing = api.existingFields.length;
   const counts = useMemo(() => {
     const c = new Map<string, number>();
     for (const e of doc.elements) if (e.origin !== "suggested") c.set(TYPE_LABEL[e.type], (c.get(TYPE_LABEL[e.type]) ?? 0) + 1);

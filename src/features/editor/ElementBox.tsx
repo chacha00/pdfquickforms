@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, type PointerEvent as RPointerEvent } from "react";
-import { Move, Sparkles } from "lucide-react";
+import { MessageSquareText, Move, Sparkles } from "lucide-react";
 import { FieldControl, CSS_FONT, type ControlKind } from "../../components/fields/FieldControl";
 import { fieldFont } from "../../lib/forms/fonts";
 import { HIGHLIGHT_OPACITY } from "../../lib/forms/highlight";
+import { inkPoints, svgPath } from "../../lib/forms/ink";
 import { TYPE_LABEL, isField, validateValue, type El } from "../../lib/forms/model";
 import { snapMove, snapResize, type Guides } from "../../lib/forms/snap";
 import type { DisplayBox } from "../../lib/coordinates/geometry";
@@ -30,7 +31,7 @@ export function controlKind(el: El): ControlKind | null {
 export function elementLabel(el: El): string {
   if (el.type === "radio") return `${TYPE_LABEL.radio} "${el.option}" in group "${el.group}"`;
   if (isField(el.type)) return `${TYPE_LABEL[el.type]} "${el.name}"`;
-  if (el.type === "heading" || el.type === "paragraph") return `${TYPE_LABEL[el.type]} "${(el.value ?? "").slice(0, 30)}"`;
+  if (el.type === "heading" || el.type === "paragraph" || el.type === "note") return `${TYPE_LABEL[el.type]} "${(el.value ?? "").slice(0, 30)}"`;
   return TYPE_LABEL[el.type];
 }
 
@@ -61,7 +62,7 @@ interface Props {
   onFocused: () => void;
 }
 
-const MIN: Record<string, { width: number; height: number }> = { checkbox: { width: 8, height: 8 }, radio: { width: 8, height: 8 }, line: { width: 20, height: 4 } };
+const MIN: Record<string, { width: number; height: number }> = { checkbox: { width: 8, height: 8 }, radio: { width: 8, height: 8 }, line: { width: 20, height: 4 }, ink: { width: 4, height: 4 } };
 
 export function ElementBox(p: Props) {
   const { el, scale: s } = p;
@@ -177,8 +178,14 @@ export function ElementBox(p: Props) {
         ref={inputRef as React.Ref<HTMLTextAreaElement>}
         aria-label={`${TYPE_LABEL[el.type]} text`}
         value={el.value ?? ""}
+        placeholder="Type here"
         onFocus={p.onSelect}
-        onChange={(e) => p.onChange({ value: e.target.value }, `value:${el.id}`)}
+        onChange={(e) => {
+          const t = e.target;
+          // Grow with the text, so nothing typed ends up cut off in the download.
+          const grow = t.scrollHeight > t.clientHeight + 2 ? { height: Math.ceil(t.scrollHeight / s) } : {};
+          p.onChange({ value: t.value, ...grow }, `value:${el.id}`);
+        }}
         className="block h-full w-full resize-none overflow-hidden bg-transparent focus:outline-none"
         style={style}
       />
@@ -195,12 +202,24 @@ export function ElementBox(p: Props) {
     content = <div className="h-full w-full" style={{ background: el.background ?? "#ffffff", outline: design ? "1px dashed #94a3b8" : undefined }} />;
   } else if (el.type === "highlight") {
     content = <div className="h-full w-full" style={{ background: el.background ?? "#ffe500", opacity: HIGHLIGHT_OPACITY, mixBlendMode: "multiply" }} />;
+  } else if (el.type === "ink") {
+    content = (
+      <svg className="block h-full w-full overflow-visible" viewBox={`0 0 ${el.width} ${el.height}`} preserveAspectRatio="none" aria-hidden>
+        <path d={svgPath(inkPoints(el.points ?? [], { left: 0, top: 0, width: el.width, height: el.height }))} fill="none" stroke={el.color ?? "#111827"} strokeWidth={el.borderWidth ?? 3} strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    );
+  } else if (el.type === "note") {
+    content = (
+      <span className="flex h-full w-full items-center justify-center rounded border border-slate-600 text-slate-900" style={{ background: el.color ?? "#facc15" }} title={el.value || "Empty comment"}>
+        <MessageSquareText className="h-3/4 w-3/4" aria-hidden />
+      </span>
+    );
   } else if (el.type === "image") {
     content = el.imageId && p.images[el.imageId] ? <ImagePreview img={p.images[el.imageId]!} /> : <div className="flex h-full w-full items-center justify-center border border-dashed border-slate-400 bg-slate-50 text-xs text-muted-strong">Choose an image</div>;
   }
 
   const suggested = el.origin === "suggested";
-  const focusableDecor = design && (el.type === "line" || el.type === "rect" || el.type === "whiteout" || el.type === "highlight" || el.type === "image" || el.type === "signature");
+  const focusableDecor = design && (el.type === "line" || el.type === "rect" || el.type === "whiteout" || el.type === "highlight" || el.type === "image" || el.type === "signature" || el.type === "ink" || el.type === "note");
 
   return (
     <div
@@ -213,7 +232,7 @@ export function ElementBox(p: Props) {
     >
       {focusableDecor ? (
         <button
-          ref={inputRef as React.Ref<HTMLButtonElement>}
+          ref={el.type === "note" ? undefined : (inputRef as React.Ref<HTMLButtonElement>)}
           type="button"
           aria-label={`${label}. Press Enter to select.`}
           className="block h-full w-full text-left focus:outline-none"
@@ -232,6 +251,16 @@ export function ElementBox(p: Props) {
         <span className="pointer-events-none absolute -top-5 right-0 flex items-center gap-1 rounded bg-amber-500 px-1.5 text-[10px] font-bold uppercase text-white">
           <Sparkles className="h-3 w-3" aria-hidden /> Suggested
         </span>
+      )}
+      {el.type === "note" && design && p.selected && (
+        <textarea
+          ref={inputRef as React.Ref<HTMLTextAreaElement>}
+          aria-label="Comment text"
+          placeholder="Write a comment…"
+          value={el.value ?? ""}
+          onChange={(e) => p.onChange({ value: e.target.value }, `value:${el.id}`)}
+          className={`absolute top-full mt-2 h-24 w-52 rounded-lg border border-line bg-amber-50 p-2 text-sm text-ink shadow-lift ${el.left > p.page.width / 2 ? "right-0" : "left-0"}`}
+        />
       )}
       {error && <span className="sr-only">{error}</span>}
       {design && p.selected && (
@@ -262,6 +291,7 @@ export function ElementBox(p: Props) {
           </button>
           <span
             aria-hidden
+            hidden={el.type === "note"}
             title="Drag to resize"
             className="absolute -bottom-4 -right-4 h-3.5 w-3.5 cursor-nwse-resize touch-none rounded-sm border-2 border-white bg-primary shadow"
             onPointerDown={(e) => start(e, "resize")}

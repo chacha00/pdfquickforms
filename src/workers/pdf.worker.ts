@@ -6,6 +6,7 @@
 import { PdfError } from "../lib/pdf/engine";
 import { inspectPdf, fillPdf } from "../lib/pdf/forms/inspect";
 import { exportProject } from "../lib/pdf/forms/exportProject";
+import { combinePdfs } from "../lib/pdf/forms/combine";
 import type { WorkerData, WorkerRequest, WorkerResponse } from "../lib/pdf/workerProtocol";
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -28,6 +29,12 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
         const r = await exportProject({ source: req.source, project: req.project, images: req.images }, progress);
         outputs = [r.bytes];
         data = r.summary;
+        break;
+      }
+      case "combine": {
+        const r = await combinePdfs(req.source, req.files, req.reserved);
+        outputs = [r.bytes];
+        data = r.result;
         break;
       }
       case "fill":
